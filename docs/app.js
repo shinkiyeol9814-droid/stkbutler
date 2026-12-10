@@ -36,7 +36,9 @@
 
   // ------------------------------------------------------------------ 데이터 (구글시트 직접 읽기)
   // 접근 제어 = 시트 공유 목록. 시트에 '뷰어'로 공유된 구글 계정만 읽을 수 있다(구글이 막는다).
-  const SCOPE = "https://www.googleapis.com/auth/spreadsheets.readonly openid email profile";
+  const SHEETS_SCOPE = "https://www.googleapis.com/auth/spreadsheets.readonly";
+  const SCOPE = `${SHEETS_SCOPE} openid email profile`;
+  const SCOPE_MSG = "구글 동의 화면에서 'Google Sheets 스프레드시트 확인' 항목에 체크해야 합니다. 다시 로그인해서 체크한 뒤 계속을 눌러 주세요.";
 
   class AuthError extends Error { constructor(m, noAccess = false) { super(m); this.noAccess = noAccess; } }
 
@@ -44,7 +46,12 @@
     const url = `https://sheets.googleapis.com/v4/spreadsheets/${CFG.SHEET_ID}/values/${encodeURIComponent(range)}?valueRenderOption=UNFORMATTED_VALUE`;
     const r = await fetch(url, { headers: { Authorization: `Bearer ${state.token.access_token}` } });
     if (r.status === 401) throw new AuthError("로그인이 만료되었습니다. 다시 로그인해 주세요.");
-    if (r.status === 403 || r.status === 404) throw new AuthError("이 계정은 아직 접근 권한이 없습니다.", true);
+    if (r.status === 403 || r.status === 404) {
+      // 동의 화면에서 'Google Sheets' 항목을 체크하지 않으면 토큰에 권한이 없어 403이 난다 — 시트 공유와는 별개
+      const body = await r.text().catch(() => "");
+      if (/insufficient.*scope|ACCESS_TOKEN_SCOPE_INSUFFICIENT/i.test(body)) { state.needConsent = true; throw new AuthError(SCOPE_MSG); }
+      throw new AuthError("이 계정은 아직 접근 권한이 없습니다.", true);
+    }
     if (!r.ok) throw new Error(`시트 읽기 실패 (${r.status})`);
     return (await r.json()).values || [];
   }
@@ -107,6 +114,7 @@
       client_id: CFG.GOOGLE_CLIENT_ID, scope: SCOPE,
       callback: (resp) => {
         if (resp.error) return showLogin("로그인이 취소되었거나 실패했습니다.");
+        if (!google.accounts.oauth2.hasGrantedAllScopes(resp, SHEETS_SCOPE)) { state.needConsent = true; return showLogin(SCOPE_MSG); }
         state.token = { access_token: resp.access_token, exp: Date.now() + (resp.expires_in - 60) * 1000 };
         sessionStorage.setItem("stk:token", JSON.stringify(state.token));
         start().catch(fail);
@@ -132,7 +140,7 @@
       $("#login-btn").addEventListener("click", () => {
         const tc = ensureTokenClient();
         if (!tc) return showLogin("구글 로그인 모듈을 불러오는 중입니다. 잠시 뒤 다시 눌러 주세요.");
-        tc.requestAccessToken({ prompt: "" });
+        tc.requestAccessToken({ prompt: state.needConsent ? "consent" : "" });   // 권한을 빼먹었으면 동의 화면을 다시 띄운다
       });
     }
   }
