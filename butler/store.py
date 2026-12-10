@@ -12,6 +12,8 @@ import os
 from pathlib import Path
 
 # 탭 이름 → 헤더. 배치가 처음 돌 때 없는 탭은 이 헤더로 만든다.
+from butler.screen import COLS as SCREEN_COLS
+
 SCHEMA = {
     "universe": ["code", "name", "market", "price", "chg", "mktcap", "corp_code", "industry_code", "updated"],
     "snapshot": ["code", "name", "market", "price", "chg", "mktcap", "per", "pbr", "eps", "bps", "fper", "feps",
@@ -28,8 +30,10 @@ SCHEMA = {
     "company_info": ["code", "corp_name", "ceo", "est_dt", "homepage", "address", "induty_code", "acc_mt",
                      "issued", "treasury", "float", "description", "updated"],
     "consensus_hist": ["date", "code", "period", "revenue", "op", "np", "eps", "target_price"],
+    "employee": ["code", "year", "emp", "emp_f", "salary_total", "salary_avg", "execs"],
     "meta": ["key", "value"],
     "company": ["code", "updated", "json"],      # 화면용 종목별 묶음(파생 데이터, 매일 다시 만든다)
+    "screen": SCREEN_COLS,                       # 스크리너 지표 표(파생, 매일 다시 만든다)
 }
 
 

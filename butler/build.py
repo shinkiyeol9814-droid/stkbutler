@@ -8,6 +8,8 @@ import json
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 
+from butler import screen
+
 KST = timezone(timedelta(hours=9))
 EOK = 1e8
 MAX_CELL = 49000          # 구글시트 셀 하나 50,000자 한도
@@ -122,23 +124,29 @@ def build_one(code, uni, snap, info, fin, dq, dy, dv, px, ch):
         obj["info"].pop("description", None)
         obj["CH"] = obj["CH"][-24:]
         s = json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
-    return s
+    return obj, s
 
 
 def build_all(st, codes=None):
     uni = {r["code"]: r for r in st.read("universe")}
     snap = {r["code"]: r for r in st.read("snapshot")}
     info = {r["code"]: r for r in st.read("company_info")}
-    fin, dq, dy, dv, px, ch = (group(st.read(t)) for t in
-                               ("naver_fin", "dart_q", "dart_y", "dividend", "price_m", "consensus_hist"))
+    fin, dq, dy, dv, px, ch, emp = (group(st.read(t)) for t in
+                                    ("naver_fin", "dart_q", "dart_y", "dividend", "price_m", "consensus_hist",
+                                     "employee"))
     targets = [c for c in uni if not codes or c in codes]
-    rows = []
+    rows, srows = [], []
     for c in targets:
-        js = build_one(c, uni[c], snap.get(c, {}), info.get(c, {}), fin.get(c, []), dq.get(c, []),
-                       dy.get(c, []), dv.get(c, []), px.get(c, []), ch.get(c, []))
+        obj, js = build_one(c, uni[c], snap.get(c, {}), info.get(c, {}), fin.get(c, []), dq.get(c, []),
+                            dy.get(c, []), dv.get(c, []), px.get(c, []), ch.get(c, []))
         rows.append({"code": c, "updated": datetime.now(KST).strftime("%Y-%m-%d"), "json": js})
+        try:
+            srows.append(screen.row(obj, [{k: f(v) if k != "code" else v for k, v in r.items()} for r in emp.get(c, [])]))
+        except Exception as e:                           # 지표 한 종목이 깨져도 나머지는 만든다
+            print(f"screen {c}: {e!r}")
     if codes:                                            # 일부 종목만 다시 만들 땐 나머지는 그대로 둔다
-        keep = [r for r in st.read("company") if r["code"] not in codes]
-        rows = keep + rows
+        rows = [r for r in st.read("company") if r["code"] not in codes] + rows
+        srows = [r for r in st.read("screen") if r["code"] not in codes] + srows
     st.replace("company", rows)
+    st.replace("screen", srows)
     return len(targets)

@@ -52,7 +52,8 @@
 
   async function api(action, params = {}) {
     if (CFG.API_URL === "local") {
-      const url = action === "universe" ? "local/universe.json" : action === "company" ? `local/${params.code}.json` : null;
+      const url = action === "universe" ? "local/universe.json" : action === "company" ? `local/${params.code}.json`
+        : ["screen", "insight"].includes(action) ? `local/${action}${params.tab ? "_" + params.tab : ""}.json` : null;
       if (!url) return action === "me" ? { email: "local@dev", name: "로컬" } : {};
       const r = await fetch(url);
       return r.ok ? r.json() : null;
@@ -67,6 +68,13 @@
       const i = (k) => h.indexOf(k);
       return rows.filter((r) => r[i("code")] !== undefined && r[i("code")] !== "")
         .map((r) => [pad(r[i("code")]), r[i("name")], r[i("market")], Math.round(Number(r[i("mktcap")] || 0) / 1e8)]);
+    }
+    if (action === "screen") {             // 스크리너 지표 표 — 세션 동안 한 번만 읽는다
+      if (!state.screen) {
+        const [h, ...rows] = await sheets("screen!A:CZ");
+        state.screen = (rows || []).map((r) => Object.fromEntries(h.map((k, i) => [k, k === "code" ? pad(r[i]) : r[i] === "" ? null : r[i]])));
+      }
+      return state.screen;
     }
     if (action === "company") {
       if (!state.codeRows) {
@@ -128,6 +136,7 @@
     sessionStorage.removeItem("stk:token");
     state.token = null;
     state.codeRows = null;
+    state.screen = null;
     state.cache.clear();
     showLogin(msg || "", noAccess);
   }
@@ -562,9 +571,10 @@
 
   function route() {
     const [, code, tab] = location.hash.split("/");
-    const navKey = code === "watch" || Object.hasOwn(EMBED, code || "") ? code : !code ? "home" : "";
+    const navKey = code === "watch" || Object.hasOwn(EMBED, code || "") || window.STK_PAGES?.[code] ? code : !code ? "home" : "";
     document.querySelectorAll(".nav a").forEach((a) => a.classList.toggle("on", a.dataset.nav === navKey));
     if (Object.hasOwn(EMBED, code || "")) return showEmbed(code, tab);
+    if (window.STK_PAGES?.[code]) return showPage(code, tab);
     if (code === "watch") return showHome(true);
     if (/^[0-9A-Z]{6}$/.test(code || "")) return showCompany(code, TABS.some(([k]) => k === tab) ? tab : "summary");
     showHome(false);
@@ -590,6 +600,15 @@
     }
     $("#view").innerHTML = `<div class="embed-wrap"><iframe id="embed" title="거래대금 급증·수급" src="${esc(embedSrc(kind, sub))}"
       data-theme="${document.documentElement.dataset.theme || "dark"}"></iframe></div>`;
+  }
+
+  // ------------------------------------------------------------------ 별도 화면(스크리너·인사이트, docs/*.js)
+  function showPage(name, sub) {
+    disposeCharts();
+    $("#updated").textContent = "";
+    const ctx = { view: $("#view"), api, fmt, esc, LS, sub, css, echarts: window.echarts, charts: state.charts,
+      onAuth: (e) => (e instanceof AuthError ? (logout(e.message, e.noAccess), true) : false) };
+    Promise.resolve(window.STK_PAGES[name](ctx)).catch((e) => { if (!ctx.onAuth(e)) $("#view").innerHTML = `<div class="loading err">${esc(e.message)}</div>`; });
   }
 
   // ------------------------------------------------------------------ 테마 (기본 다크)

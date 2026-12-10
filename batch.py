@@ -11,7 +11,8 @@
   prices    : 월봉 — 없는 종목은 2015년부터, 있는 종목은 지난달까지 빠진 달만 추가
   dart_q    : 분기 주요계정(100개사 단위) — 이미 있는 (종목, 분기)는 다시 받지 않는다
   dart_full : 사업보고서 전체 재무제표·배당·기업개요 — 하루 호출 한도 안에서 시총 큰 종목부터 백필
-  build     : 화면용 JSON 묶음(company 탭)
+  dart_emp  : 직원·임원 현황(최근 두 해) — 남은 호출 몫으로
+  build     : 화면용 JSON 묶음(company 탭) + 스크리너 지표 표(screen 탭)
 
 과거 데이터는 바뀌지 않는다고 보고 '없는 것만' 받는다. 그래서 첫 백필 뒤로는 빠르다.
 """
@@ -249,10 +250,43 @@ def step_dart_full(st, meta, codes):
     print(f"dart_full: 재무 +{len(y_rows)} 배당 +{len(d_rows)} (DART 누적 {dart.CALLS}회)")
 
 
+# ---------------------------------------------------------------- 6. dart_emp
+def step_dart_emp(st, meta, codes):
+    """직원·임원 현황(사업보고서) — 최근 두 해. dart_full 뒤 남은 호출 몫으로 시총 큰 종목부터."""
+    if not has_dart():
+        print("dart_emp: DART_API_KEY 없음 — 건너뜀")
+        return
+    uni = [u for u in load_universe(st, codes) if u.get("corp_code")]
+    have = {(r["code"], str(r["year"])) for r in st.read("employee")}
+    empty = set(meta.get("dart_emp_empty", []))
+    fy = _latest_fy()
+    rows = []
+    try:
+        for u in uni:
+            if dart.CALLS >= DART_BUDGET:
+                print("dart_emp: 오늘 몫을 다 써서 멈춤 — 내일 이어서")
+                break
+            for y in (fy, fy - 1):
+                k = f"{u['code']}:{y}"
+                if (u["code"], str(y)) in have or k in empty:
+                    continue
+                d = dart.employees(u["corp_code"], y)
+                if not d:
+                    empty.add(k)
+                    continue
+                d.update(dart.executives(u["corp_code"], y))
+                rows.append({"code": u["code"], "year": y, **d})
+    except dart.RateLimited:
+        print("dart_emp: DART 하루 한도 도달 — 내일 이어서")
+    st.append("employee", rows)
+    meta.set("dart_emp_empty", sorted(empty))
+    print(f"dart_emp: +{len(rows)}행 (DART 누적 {dart.CALLS}회)")
+
+
 # ---------------------------------------------------------------- main
 STEPS = {
     "universe": step_universe, "snapshot": step_snapshot, "prices": step_prices,
-    "dart_q": step_dart_q, "dart_full": step_dart_full,
+    "dart_q": step_dart_q, "dart_full": step_dart_full, "dart_emp": step_dart_emp,
 }
 
 

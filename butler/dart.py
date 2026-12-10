@@ -197,3 +197,27 @@ def shares(corp_code, year):
             return {"issued": amt(r.get("istc_totqy")), "treasury": amt(r.get("tesstk_co")),
                     "float": amt(r.get("distb_stock_co"))}
     return {}
+
+
+# ---------------------------------------------------------------- 직원·임원 (사업보고서)
+def employees(corp_code, year):
+    """직원 현황 합계 — {emp, emp_f, salary_total(원), salary_avg(원)} 또는 {}."""
+    rows = _get("empSttus.json", corp_code=corp_code, bsns_year=str(year), reprt_code=REPRT[4])
+    if not rows:
+        return {}
+    emp = emp_f = tot = 0.0
+    for r in rows:
+        n = amt(r.get("sm")) or 0
+        emp += n
+        if "여" in (r.get("sexdstn") or ""):
+            emp_f += n
+        tot += amt(r.get("fyer_salary_totamt")) or 0
+    if not emp:
+        return {}
+    return {"emp": emp, "emp_f": emp_f, "salary_total": tot or None, "salary_avg": (tot / emp) if tot else None}
+
+
+def executives(corp_code, year):
+    """등기·미등기 임원 수."""
+    rows = _get("exctvSttus.json", corp_code=corp_code, bsns_year=str(year), reprt_code=REPRT[4])
+    return {"execs": float(len(rows))} if rows else {}

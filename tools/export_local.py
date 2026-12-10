@@ -15,4 +15,14 @@ n = 0
 for r in csv.DictReader((src / "company.csv").open(encoding="utf-8")):
     (dst / f"{r['code']}.json").write_text(r["json"], encoding="utf-8")
     n += 1
+scr = src / "screen.csv"
+if scr.exists():                                   # 스크리너: 숫자로 바꿔 [{...}] 로
+    def num(v):
+        try:
+            return float(v)
+        except ValueError:
+            return v or None
+    rows = [{k: (v if k in ("code", "name", "market") else num(v)) for k, v in r.items()}
+            for r in csv.DictReader(scr.open(encoding="utf-8"))]
+    json.dump(rows, (dst / "screen.json").open("w", encoding="utf-8"), ensure_ascii=False)
 print(f"docs/local: universe {len(uni)}, company {n}")
