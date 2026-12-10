@@ -135,3 +135,6 @@ table.data thead th { color: var(--muted); font-weight: 500; position: sticky; t
   .search { width: 100%; }
   .chips, #updated { display: none; }
 }
+.gbtn { display: inline-flex; align-items: center; gap: 8px; padding: 11px 20px; border: 1px solid #dadce0; border-radius: 8px;
+  background: #fff; font-weight: 600; color: #3c4043; }
+.gbtn:hover { background: #f8f9fa; }

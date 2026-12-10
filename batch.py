@@ -265,8 +265,6 @@ def main():
     steps = list(STEPS) + ["build"] if a.steps == "all" else a.steps.split(",")
 
     st = open_store()
-    if hasattr(st, "ws"):
-        st.ws("users")          # 허용 목록 탭이 없으면 헤더만 만들어 둔다
     meta = Meta(st)
     for s in steps:
         t = time.time()

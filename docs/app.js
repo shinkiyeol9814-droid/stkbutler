@@ -1,5 +1,5 @@
 /* StkButler — 순수 JS(빌드 도구 없음) + ECharts.
- * 데이터: Apps Script 웹앱(구글 로그인 토큰 확인 후 구글시트 내용을 돌려줌) 또는 로컬(?local).
+ * 데이터: 구글 로그인(읽기 전용 권한) 후 Sheets API로 시트를 직접 읽는다. 로컬(?local)은 docs/local/*.json.
  * 라우팅: #/<code>/<tab>   예) #/005930/finance
  */
 (() => {
@@ -19,17 +19,37 @@
   ];
 
   const state = {
-    token: sessionStorage.getItem("stk:token") || "",
+    token: null,                     // { access_token, exp }
     user: null,
     universe: [],
+    codeRows: null,                  // company 탭 A열(코드) → 행 번호
     cache: new Map(),
     unit: LS.get("unit", "TTM"),     // TTM | Q | Y
     span: LS.get("span", 10),        // 5 | 10 (년)
     view: LS.get("view", "chart"),   // chart | table
     charts: [],
   };
+  try {
+    const t = JSON.parse(sessionStorage.getItem("stk:token") || "null");
+    if (t && t.exp > Date.now() + 60000) state.token = t;
+  } catch { /* 무시 */ }
 
-  // ------------------------------------------------------------------ API
+  // ------------------------------------------------------------------ 데이터 (구글시트 직접 읽기)
+  // 접근 제어 = 시트 공유 목록. 시트에 '뷰어'로 공유된 구글 계정만 읽을 수 있다(구글이 막는다).
+  const SCOPE = "https://www.googleapis.com/auth/spreadsheets.readonly openid email profile";
+
+  class AuthError extends Error {}
+
+  async function sheets(range) {
+    const url = `https://sheets.googleapis.com/v4/spreadsheets/${CFG.SHEET_ID}/values/${encodeURIComponent(range)}?valueRenderOption=UNFORMATTED_VALUE`;
+    const r = await fetch(url, { headers: { Authorization: `Bearer ${state.token.access_token}` } });
+    if (r.status === 401) throw new AuthError("로그인이 만료되었습니다. 다시 로그인해 주세요.");
+    if (r.status === 403 || r.status === 404) throw new AuthError("이 계정에는 데이터 시트 접근 권한이 없습니다. 관리자에게 시트 공유(뷰어)를 요청하세요.");
+    if (!r.ok) throw new Error(`시트 읽기 실패 (${r.status})`);
+    return (await r.json()).values || [];
+  }
+  const pad = (c) => String(c).padStart(6, "0");
+
   async function api(action, params = {}) {
     if (CFG.API_URL === "local") {
       const url = action === "universe" ? "local/universe.json" : action === "company" ? `local/${params.code}.json` : null;
@@ -37,60 +57,83 @@
       const r = await fetch(url);
       return r.ok ? r.json() : null;
     }
-    // text/plain → CORS 사전요청 없이 Apps Script로 보낼 수 있다
-    const r = await fetch(CFG.API_URL, {
-      method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body: JSON.stringify({ action, token: state.token, ...params }),
-    });
-    const j = await r.json();
-    if (!j.ok) {
-      if (String(j.error).startsWith("auth")) { logout(j.error); throw new Error(j.error); }
-      throw new Error(j.error);
+    if (action === "me") {
+      const r = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", { headers: { Authorization: `Bearer ${state.token.access_token}` } });
+      return r.ok ? r.json() : {};
     }
-    return j.data ?? j.user;
+    if (action === "universe") {
+      const [h, ...rows] = await sheets("universe!A:F");
+      if (!h) return [];
+      const i = (k) => h.indexOf(k);
+      return rows.filter((r) => r[i("code")] !== undefined && r[i("code")] !== "")
+        .map((r) => [pad(r[i("code")]), r[i("name")], r[i("market")], Math.round(Number(r[i("mktcap")] || 0) / 1e8)]);
+    }
+    if (action === "company") {
+      if (!state.codeRows) {
+        const col = await sheets("company!A:A");
+        state.codeRows = new Map(col.map((r, idx) => [pad(r[0] ?? ""), idx + 1]));
+      }
+      const row = state.codeRows.get(params.code);
+      if (!row) return null;
+      const v = await sheets(`company!C${row}`);
+      return v[0]?.[0] ? JSON.parse(v[0][0]) : null;
+    }
+    return null;
   }
 
-  // ------------------------------------------------------------------ 로그인
+  // ------------------------------------------------------------------ 로그인 (Google Identity Services 토큰)
+  let tokenClient = null;
+  function ensureTokenClient() {
+    if (tokenClient || !window.google?.accounts?.oauth2) return tokenClient;
+    tokenClient = google.accounts.oauth2.initTokenClient({
+      client_id: CFG.GOOGLE_CLIENT_ID, scope: SCOPE,
+      callback: (resp) => {
+        if (resp.error) return showLogin("로그인이 취소되었거나 실패했습니다.");
+        state.token = { access_token: resp.access_token, exp: Date.now() + (resp.expires_in - 60) * 1000 };
+        sessionStorage.setItem("stk:token", JSON.stringify(state.token));
+        start().catch(fail);
+      },
+    });
+    return tokenClient;
+  }
+
   function showLogin(msg) {
     $("#app").hidden = true;
     $("#login").hidden = false;
     const e = $("#login-err");
     e.hidden = !msg; e.textContent = msg || "";
-    if (!CFG.GOOGLE_CLIENT_ID) { e.hidden = false; e.textContent = "config.js에 GOOGLE_CLIENT_ID를 넣어 주세요."; return; }
-    const init = () => {
-      if (!window.google?.accounts?.id) return setTimeout(init, 200);
-      google.accounts.id.initialize({ client_id: CFG.GOOGLE_CLIENT_ID, callback: onCredential, auto_select: true });
-      google.accounts.id.renderButton($("#gsi-btn"), { theme: "outline", size: "large", text: "signin_with", locale: "ko" });
-      google.accounts.id.prompt();
-    };
-    init();
+    if (!CFG.GOOGLE_CLIENT_ID || !CFG.SHEET_ID) { e.hidden = false; e.textContent = "config.js에 GOOGLE_CLIENT_ID와 SHEET_ID를 넣어 주세요."; return; }
+    const box = $("#gsi-btn");
+    if (!box.firstChild) {
+      box.innerHTML = `<button id="login-btn" class="gbtn">Google 계정으로 로그인</button>`;
+      $("#login-btn").addEventListener("click", () => {
+        const tc = ensureTokenClient();
+        if (!tc) return showLogin("구글 로그인 모듈을 불러오는 중입니다. 잠시 뒤 다시 눌러 주세요.");
+        tc.requestAccessToken({ prompt: "" });
+      });
+    }
   }
 
-  async function onCredential(resp) {
-    state.token = resp.credential;
-    sessionStorage.setItem("stk:token", state.token);
-    try { await start(); } catch (e) { showLogin(friendlyAuth(e.message)); }
-  }
-
-  function friendlyAuth(m) {
-    if (/not allowed/.test(m)) return "등록되지 않은 계정입니다. 관리자에게 접근 권한을 요청하세요.";
-    if (/expired|invalid/.test(m)) return "로그인이 만료되었습니다. 다시 로그인해 주세요.";
-    return m;
+  function fail(e) {
+    if (e instanceof AuthError) return logout(e.message);
+    showLogin(e.message);
   }
 
   function logout(msg) {
+    if (state.token && window.google?.accounts?.oauth2 && !msg) google.accounts.oauth2.revoke(state.token.access_token, () => {});
     sessionStorage.removeItem("stk:token");
-    state.token = "";
-    window.google?.accounts?.id?.disableAutoSelect();
-    showLogin(msg ? friendlyAuth(msg) : "");
+    state.token = null;
+    state.codeRows = null;
+    state.cache.clear();
+    showLogin(msg || "");
   }
 
   async function start() {
     state.user = await api("me");
+    state.universe = (await api("universe")) || [];
     $("#login").hidden = true;
     $("#app").hidden = false;
-    $("#who").textContent = state.user?.name ? `${state.user.name} (${state.user.email})` : "";
-    state.universe = (await api("universe")) || [];
+    $("#who").textContent = state.user?.email ? `${state.user.name || ""} (${state.user.email})` : "";
     route();
   }
 
@@ -482,7 +525,7 @@
     view.innerHTML = `<div class="loading">불러오는 중…</div>`;
     let co = state.cache.get(code);
     if (!co) {
-      try { co = await api("company", { code }); } catch (e) { view.innerHTML = `<div class="loading err">${esc(e.message)}</div>`; return; }
+      try { co = await api("company", { code }); } catch (e) { if (e instanceof AuthError) return logout(e.message); view.innerHTML = `<div class="loading err">${esc(e.message)}</div>`; return; }
       if (!co) { view.innerHTML = `<div class="loading">아직 수집되지 않은 종목입니다. 다음 새벽 배치 후 다시 확인해 주세요.</div>`; return; }
       state.cache.set(code, co);
     }
@@ -605,7 +648,7 @@
   document.addEventListener("DOMContentLoaded", () => {
     setupSearch();
     renderRecent();
-    if (CFG.API_URL === "local" || state.token) start().catch((e) => showLogin(friendlyAuth(e.message)));
+    if (CFG.API_URL === "local" || state.token) start().catch(fail);
     else showLogin();
   });
 })();

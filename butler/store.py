@@ -13,7 +13,6 @@ from pathlib import Path
 
 # 탭 이름 → 헤더. 배치가 처음 돌 때 없는 탭은 이 헤더로 만든다.
 SCHEMA = {
-    "users": ["email", "name", "active", "memo"],
     "universe": ["code", "name", "market", "price", "chg", "mktcap", "corp_code", "industry_code", "updated"],
     "snapshot": ["code", "name", "market", "price", "chg", "mktcap", "per", "pbr", "eps", "bps", "fper", "feps",
                  "div_yield", "dps", "foreign_rate", "high52", "low52", "target_price", "recomm",
