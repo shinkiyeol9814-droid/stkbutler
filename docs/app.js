@@ -115,14 +115,15 @@
     return tokenClient;
   }
 
-  function showLogin(msg, noAccess = false) {
+  function showLogin(msg, noAccess = false, email = "") {
     $("#app").hidden = true;
     $("#login").hidden = false;
     const e = $("#login-err");
     e.hidden = !msg; e.textContent = msg || "";
     // 권한 없음: 구글시트 기본 '액세스 요청' 화면으로 보낸다(관리자에게 승인 메일이 간다).
+    // authuser가 없으면 브라우저의 기본 구글 계정으로 열린다 — 그 계정이 시트 소유자면 요청 화면 대신 시트가 그냥 열린다.
     $("#login-req").hidden = !noAccess;
-    $("#req-link").href = `https://docs.google.com/spreadsheets/d/${CFG.SHEET_ID}/edit`;
+    $("#req-link").href = `https://docs.google.com/spreadsheets/d/${CFG.SHEET_ID}/edit${email ? "?authuser=" + encodeURIComponent(email) : ""}`;
     $("#switch-btn").onclick = () => { const tc = ensureTokenClient(); if (tc) tc.requestAccessToken({ prompt: "select_account" }); };
     if (!CFG.GOOGLE_CLIENT_ID || !CFG.SHEET_ID) { e.hidden = false; e.textContent = "config.js에 GOOGLE_CLIENT_ID와 SHEET_ID를 넣어 주세요."; return; }
     const box = $("#gsi-btn");
@@ -150,7 +151,9 @@
     state.screen = null;
     state.insight = null;
     state.cache.clear();
-    showLogin(msg || "", noAccess);
+    const email = noAccess ? state.user?.email || "" : "";
+    state.user = null;
+    showLogin(msg ? msg + (email ? ` (${email})` : "") : "", noAccess, email);
   }
 
   // 로그인 직후 화면을 바로 띄운다. 종목 목록(약 2,700행)은 지난번 것을 먼저 쓰고, 시트에서 새로 받아 바꾼다.
@@ -163,11 +166,16 @@
     const needsList = !code || code === "watch";                   // 홈·관심기업만 종목 목록이 있어야 그릴 수 있다
     if (cached.length || !needsList) route();
     else $("#view").innerHTML = `<div class="loading">종목 목록을 불러오는 중…</div>`;
-    api("me").then((u) => {
+    const me = api("me").then((u) => {
       state.user = u;
       $("#who").textContent = u?.email ? `${u.name || ""} (${u.email})` : "";
     }).catch(() => {});
-    state.universe = (await api("universe")) || [];
+    try {
+      state.universe = (await api("universe")) || [];
+    } catch (e) {
+      await me;                    // 권한 없음 안내에 어느 계정인지 보여 주려고 사용자 정보를 기다린다
+      throw e;
+    }
     try { LS.set("universe", { t: Date.now(), rows: state.universe }); } catch { /* 저장 공간 부족은 무시 */ }
     const [, now] = location.hash.split("/");
     if (!now || now === "watch") route();                         // 새 목록으로 홈·관심기업을 다시 그린다
