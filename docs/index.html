@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>StkButler</title>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable.min.css">
+  <link rel="stylesheet" href="style.css">
+  <script src="config.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js" defer></script>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <!-- 로그인 -->
+  <section id="login" class="login" hidden>
+    <div class="login-card">
+      <div class="brand big"><span class="logo">S</span>StkButler</div>
+      <p class="muted">허용된 구성원만 이용할 수 있습니다.<br>회사·개인 구글 계정으로 로그인해 주세요.</p>
+      <div id="gsi-btn"></div>
+      <p id="login-err" class="err" hidden></p>
+    </div>
+  </section>
+
+  <!-- 앱 -->
+  <div id="app" class="app" hidden>
+    <aside class="side">
+      <a class="brand" href="#/"><span class="logo">S</span>StkButler</a>
+      <nav class="nav">
+        <a href="#/" data-nav="home">홈</a>
+        <a href="#/watch" data-nav="watch">관심기업</a>
+      </nav>
+      <div class="side-sec">최근 본 종목</div>
+      <ul id="recent" class="recent"></ul>
+      <div class="side-foot">
+        <div id="who" class="muted small"></div>
+        <button id="logout" class="link small">로그아웃</button>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="top">
+        <div class="search">
+          <input id="q" type="search" placeholder="종목명·코드 검색  ( / )" autocomplete="off">
+          <ul id="sugg" class="sugg" hidden></ul>
+        </div>
+        <div id="chips" class="chips"></div>
+        <div id="updated" class="muted small"></div>
+      </header>
+
+      <div id="view"></div>
+    </main>
+  </div>
+
+  <div id="tip" class="toast" hidden></div>
+</body>
+</html>

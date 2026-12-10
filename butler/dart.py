@@ -1,0 +1,199 @@
+"""
+금융감독원 DART OpenAPI — 10년치 재무·배당·주식수·기업개요.
+
+키 발급: https://opendart.fss.or.kr (무료, 하루 20,000회). 환경변수 DART_API_KEY.
+
+호출을 아끼는 요령
+- 다중회사 주요계정(fnlttMultiAcnt)은 한 번에 100개사를 받는다 → 전 종목·분기 1개 = 약 27회.
+- 사업보고서의 전체 재무제표·배당은 당기/전기/전전기 3개년을 함께 준다
+  → 2025, 2022, 2019, 2016 네 해만 부르면 2014~2025가 채워진다.
+"""
+import io
+import os
+import time
+import zipfile
+import xml.etree.ElementTree as ET
+
+import requests
+
+BASE = "https://opendart.fss.or.kr/api"
+REPRT = {1: "11013", 2: "11012", 3: "11014", 4: "11011"}   # 1분기, 반기, 3분기, 사업보고서
+_S = requests.Session()
+
+
+class RateLimited(Exception):
+    pass
+
+
+def key():
+    k = os.environ.get("DART_API_KEY", "").strip()
+    if not k:
+        raise RuntimeError("DART_API_KEY 환경변수가 없습니다")
+    return k
+
+
+CALLS = 0   # 이번 실행에서 부른 횟수 (하루 한도 관리용)
+
+
+def _get(path, **params):
+    global CALLS
+    params["crtfc_key"] = key()
+    for i in range(3):
+        try:
+            r = _S.get(f"{BASE}/{path}", params=params, timeout=30)
+            CALLS += 1
+            if r.status_code == 200:
+                break
+        except Exception:
+            pass
+        time.sleep(1 + i)
+    else:
+        raise RuntimeError(f"DART {path} 실패")
+    if path.endswith(".xml"):
+        return r.content
+    j = r.json()
+    st = j.get("status")
+    if st == "020":
+        raise RateLimited(j.get("message"))
+    if st == "013":          # 조회된 데이터 없음
+        return []
+    if st != "000":
+        raise RuntimeError(f"DART {path} {st} {j.get('message')}")
+    return j.get("list") or j
+
+
+def amt(s):
+    if s in (None, "", "-"):
+        return None
+    try:
+        return float(str(s).replace(",", ""))
+    except ValueError:
+        return None
+
+
+# ---------------------------------------------------------------- 고유번호
+def corp_codes():
+    """{stock_code: corp_code} — 상장사만."""
+    z = zipfile.ZipFile(io.BytesIO(_get("corpCode.xml")))
+    root = ET.fromstring(z.read(z.namelist()[0]))
+    out = {}
+    for el in root.iter("list"):
+        sc = (el.findtext("stock_code") or "").strip()
+        if sc:
+            out[sc] = el.findtext("corp_code").strip()
+    return out
+
+
+# ---------------------------------------------------------------- 주요계정 (분기, 100개사 단위)
+MAIN_ACCOUNTS = {
+    "매출액": "revenue", "영업이익": "op", "당기순이익": "np",
+    "자산총계": "assets", "부채총계": "liabilities", "자본총계": "equity",
+    "유동자산": "cur_assets", "유동부채": "cur_liab", "이익잉여금": "retained",
+}
+
+
+def multi_main(corp_list, year, q):
+    """corp_list(최대 100)의 year년 q분기 보고서 주요계정.
+    반환 {corp_code: {fs, revenue, op, np, ..., *_cum}} — 연결(CFS) 우선, 없으면 별도(OFS).
+    손익은 보고서의 '당기(3개월)' 값, *_cum은 누적. 사업보고서(q=4)는 연간 값."""
+    rows = _get("fnlttMultiAcnt.json", corp_code=",".join(corp_list), bsns_year=str(year), reprt_code=REPRT[q])
+    by = {}
+    for r in rows if isinstance(rows, list) else []:
+        k = MAIN_ACCOUNTS.get((r.get("account_nm") or "").strip())
+        if not k:
+            continue
+        d = by.setdefault(r["corp_code"], {}).setdefault(r.get("fs_div"), {})
+        d[k] = amt(r.get("thstrm_amount"))
+        if r.get("sj_div") == "IS":
+            d[k + "_cum"] = amt(r.get("thstrm_add_amount")) or d[k]
+    out = {}
+    for cc, fs in by.items():
+        pick = "CFS" if "CFS" in fs else "OFS"
+        out[cc] = {"fs": pick, **fs[pick]}
+    return out
+
+
+# ---------------------------------------------------------------- 전체 재무제표 (사업보고서, 3개년)
+FULL_IDS = {
+    "ifrs-full_Revenue": "revenue",
+    "ifrs-full_CostOfSales": "cogs",
+    "dart_TotalSellingGeneralAdministrativeExpenses": "sga",
+    "dart_OperatingIncomeLoss": "op",
+    "ifrs-full_ProfitLoss": "np",
+    "ifrs-full_ProfitLossAttributableToOwnersOfParent": "np_ctrl",
+    "ifrs-full_Assets": "assets",
+    "ifrs-full_Liabilities": "liabilities",
+    "ifrs-full_Equity": "equity",
+    "ifrs-full_EquityAttributableToOwnersOfParent": "equity_ctrl",
+    "ifrs-full_CashAndCashEquivalents": "cash",
+    "ifrs-full_CashFlowsFromUsedInOperatingActivities": "cfo",
+    "ifrs-full_CashFlowsFromUsedInInvestingActivities": "cfi",
+    "ifrs-full_CashFlowsFromUsedInFinancingActivities": "cff",
+    "ifrs-full_PurchaseOfPropertyPlantAndEquipment": "capex",
+    "ifrs-full_DividendsPaidClassifiedAsFinancingActivities": "div_paid",
+    "ifrs-full_PaymentsToAcquireOrRedeemEntitysShares": "buyback",
+}
+
+
+def full_annual(corp_code, year, fs="CFS"):
+    """{year: {...}, year-1: {...}, year-2: {...}} — 사업보고서 전체 재무제표에서 FULL_IDS 항목."""
+    rows = _get("fnlttSinglAcntAll.json", corp_code=corp_code, bsns_year=str(year),
+                reprt_code="11011", fs_div=fs)
+    if not rows and fs == "CFS":
+        return full_annual(corp_code, year, "OFS")
+    out = {year: {"fs": fs}, year - 1: {"fs": fs}, year - 2: {"fs": fs}}
+    for r in rows if isinstance(rows, list) else []:
+        k = FULL_IDS.get(r.get("account_id"))
+        if not k:
+            continue
+        for y, col in ((year, "thstrm_amount"), (year - 1, "frmtrm_amount"), (year - 2, "bfefrmtrm_amount")):
+            v = amt(r.get(col))
+            if v is not None and k not in out[y]:      # 같은 id가 여러 번 나오면 첫 번째(합계 행)
+                out[y][k] = v
+    return {y: d for y, d in out.items() if len(d) > 1}
+
+
+# ---------------------------------------------------------------- 배당 (사업보고서, 3개년)
+def dividends(corp_code, year):
+    """{year: {dps, payout, yield, total}} — 보통주 기준."""
+    rows = _get("alotMatter.json", corp_code=corp_code, bsns_year=str(year), reprt_code="11011")
+    out = {}
+    for r in rows if isinstance(rows, list) else []:
+        se = (r.get("se") or "").replace(" ", "")
+        kind = (r.get("stock_knd") or "")
+        k = None
+        if se.startswith("주당현금배당금") and "우선" not in kind:
+            k = "dps"
+        elif se.startswith("(연결)현금배당성향") or (se.startswith("현금배당성향") and "payout" not in out.get(year, {})):
+            k = "payout"
+        elif se.startswith("현금배당수익률") and "우선" not in kind:
+            k = "yield"
+        elif se.startswith("현금배당금총액"):
+            k = "total"            # 백만원
+        if not k:
+            continue
+        for y, col in ((year, "thstrm"), (year - 1, "frmtrm"), (year - 2, "lwfr")):
+            v = amt(r.get(col))
+            if v is not None:
+                out.setdefault(y, {}).setdefault(k, v)
+    return out
+
+
+# ---------------------------------------------------------------- 기업개요 / 주식수
+def company(corp_code):
+    j = _get("company.json", corp_code=corp_code)
+    return {
+        "corp_name": j.get("corp_name"), "ceo": j.get("ceo_nm"), "est_dt": j.get("est_dt"),
+        "homepage": j.get("hm_url"), "address": j.get("adres"), "induty_code": j.get("induty_code"),
+        "acc_mt": j.get("acc_mt"),
+    }
+
+
+def shares(corp_code, year):
+    """보통주 발행주식수·자기주식수 (사업보고서 기준)."""
+    rows = _get("stockTotqySttus.json", corp_code=corp_code, bsns_year=str(year), reprt_code="11011")
+    for r in rows if isinstance(rows, list) else []:
+        if (r.get("se") or "").startswith("보통주"):
+            return {"issued": amt(r.get("istc_totqy")), "treasury": amt(r.get("tesstk_co")),
+                    "float": amt(r.get("distb_stock_co"))}
+    return {}

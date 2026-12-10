@@ -1,0 +1,18 @@
+"""local_db(CSV) → docs/local/*.json — 로그인 없이 화면을 시험할 때 (http://localhost:8000/?local).
+docs/local은 .gitignore에 있다(공개 리포에 데이터가 올라가지 않게)."""
+import csv
+import json
+import sys
+from pathlib import Path
+
+csv.field_size_limit(sys.maxsize if sys.maxsize < 2**31 else 2**31 - 1)
+src, dst = Path("local_db"), Path("docs/local")
+dst.mkdir(parents=True, exist_ok=True)
+uni = list(csv.DictReader((src / "universe.csv").open(encoding="utf-8")))
+json.dump([[u["code"], u["name"], u["market"], round(float(u["mktcap"] or 0) / 1e8)] for u in uni],
+          (dst / "universe.json").open("w", encoding="utf-8"), ensure_ascii=False)
+n = 0
+for r in csv.DictReader((src / "company.csv").open(encoding="utf-8")):
+    (dst / f"{r['code']}.json").write_text(r["json"], encoding="utf-8")
+    n += 1
+print(f"docs/local: universe {len(uni)}, company {n}")

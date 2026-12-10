@@ -1,0 +1,144 @@
+"""
+화면용 종목 묶음 만들기 — 원본 탭들을 종목별 JSON 하나로 합쳐 company 탭(code, updated, json)에 쓴다.
+웹앱(Apps Script)은 종목 하나를 열 때 이 행 하나만 읽으면 된다(원본 탭 수십만 행을 거르지 않게).
+
+금액 단위: 억원. 표는 {"k": [열 이름...], "d": [[...], ...]} 꼴(키를 반복하지 않아 작다).
+"""
+import json
+from collections import defaultdict
+from datetime import datetime, timedelta, timezone
+
+KST = timezone(timedelta(hours=9))
+EOK = 1e8
+MAX_CELL = 49000          # 구글시트 셀 하나 50,000자 한도
+
+
+def f(v):
+    if v in (None, ""):
+        return None
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def eok(v):
+    x = f(v)
+    return None if x is None else round(x / EOK, 1)
+
+
+def r2(v):
+    x = f(v)
+    return None if x is None else round(x, 2)
+
+
+def group(rows):
+    g = defaultdict(list)
+    for r in rows:
+        g[r["code"]].append(r)
+    return g
+
+
+def table(keys, rows):
+    return {"k": keys, "d": [[r.get(k) for k in keys] for r in rows]}
+
+
+# ---------------------------------------------------------------- 분기 (DART 주요계정)
+Q_FLOW = ["revenue", "op", "np"]
+Q_STOCK = ["assets", "liabilities", "equity", "cur_assets", "cur_liab", "retained"]
+
+
+def quarters(rows):
+    """보고서별 값 → 분기 단독 값. 4분기 = 연간 − 3분기 누적."""
+    by = {(int(r["year"]), int(r["q"])): r for r in rows}
+    out = []
+    for (y, q) in sorted(by):
+        r = by[(y, q)]
+        o = {"p": f"{y}{q * 3:02d}"}
+        for k in Q_FLOW:
+            if q < 4:
+                o[k] = eok(r.get(k))
+            else:
+                annual = f(r.get(k))
+                cum3 = f((by.get((y, 3)) or {}).get(k + "_cum"))
+                if cum3 is None:
+                    parts = [f((by.get((y, i)) or {}).get(k)) for i in (1, 2, 3)]
+                    cum3 = sum(parts) if None not in parts else None
+                o[k] = None if annual is None or cum3 is None else round((annual - cum3) / EOK, 1)
+        for k in Q_STOCK:
+            o[k] = eok(r.get(k))
+        out.append(o)
+    return out
+
+
+# ---------------------------------------------------------------- 연간 (전체 재무제표 + 주요계정 + 배당)
+Y_KEYS = ["revenue", "cogs", "sga", "op", "np", "np_ctrl", "assets", "liabilities", "equity", "equity_ctrl",
+          "cash", "cfo", "cfi", "cff", "capex", "div_paid", "buyback"]
+
+
+def years(full, main_q, divs):
+    by = {}
+    for r in main_q:                                   # 사업보고서 주요계정 (fallback)
+        if str(r.get("q")) == "4":
+            by[int(r["year"])] = {k: eok(r.get(k)) for k in Q_FLOW + Q_STOCK}
+    for r in full:                                     # 전체 재무제표 (우선)
+        d = by.setdefault(int(r["year"]), {})
+        for k in Y_KEYS:
+            v = eok(r.get(k))
+            if v is not None:
+                d[k] = v
+    for r in divs:
+        d = by.setdefault(int(r["year"]), {})
+        d["dps"] = f(r.get("dps"))
+        d["payout"] = r2(r.get("payout"))
+        d["dyield"] = r2(r.get("yield"))
+        d["div_total"] = None if f(r.get("total")) is None else round(f(r["total"]) / 100, 1)  # 백만원→억원
+    return [{"y": y, **by[y]} for y in sorted(by)]
+
+
+# ---------------------------------------------------------------- 묶기
+def build_one(code, uni, snap, info, fin, dq, dy, dv, px, ch):
+    num = lambda d, ks: {k: f(d.get(k)) for k in ks}
+    obj = {
+        "v": 1, "code": code, "name": uni.get("name"), "market": uni.get("market"),
+        "updated": datetime.now(KST).strftime("%Y-%m-%d %H:%M"),
+        "snap": num(snap, ["price", "chg", "mktcap", "per", "pbr", "eps", "bps", "fper", "feps", "div_yield",
+                           "dps", "foreign_rate", "high52", "low52", "target_price", "recomm"]),
+        "info": {k: info.get(k) for k in ["corp_name", "ceo", "est_dt", "homepage", "address", "induty_code",
+                                          "acc_mt", "description"] if info.get(k)},
+        "shares": num(info, ["issued", "treasury", "float"]),
+        "Q": table(["p"] + Q_FLOW + Q_STOCK, quarters(dq)),
+        "Y": table(["y"] + Y_KEYS + ["dps", "payout", "dyield", "div_total"], years(dy, dq, dv)),
+        "N": table(["freq", "period", "est", "revenue", "op", "np", "np_ctrl", "opm", "npm", "roe", "debt_ratio",
+                    "eps", "per", "bps", "pbr", "dps"],
+                   [{**r, **{k: f(r.get(k)) for k in r if k not in ("code", "freq", "period", "est")},
+                     "est": r.get("est") == "Y"} for r in fin]),
+        "P": [[r["ym"], f(r["close"]), f(r.get("foreign_rate"))] for r in sorted(px, key=lambda r: r["ym"])],
+        "CH": [[r["date"], r["period"], f(r.get("op")), f(r.get("eps")), f(r.get("target_price"))]
+               for r in ch],
+    }
+    s = json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
+    if len(s) > MAX_CELL:                               # 넘치면 설명·컨센서스 이력부터 줄인다
+        obj["info"].pop("description", None)
+        obj["CH"] = obj["CH"][-24:]
+        s = json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
+    return s
+
+
+def build_all(st, codes=None):
+    uni = {r["code"]: r for r in st.read("universe")}
+    snap = {r["code"]: r for r in st.read("snapshot")}
+    info = {r["code"]: r for r in st.read("company_info")}
+    fin, dq, dy, dv, px, ch = (group(st.read(t)) for t in
+                               ("naver_fin", "dart_q", "dart_y", "dividend", "price_m", "consensus_hist"))
+    targets = [c for c in uni if not codes or c in codes]
+    rows = []
+    for c in targets:
+        js = build_one(c, uni[c], snap.get(c, {}), info.get(c, {}), fin.get(c, []), dq.get(c, []),
+                       dy.get(c, []), dv.get(c, []), px.get(c, []), ch.get(c, []))
+        rows.append({"code": c, "updated": datetime.now(KST).strftime("%Y-%m-%d"), "json": js})
+    if codes:                                            # 일부 종목만 다시 만들 땐 나머지는 그대로 둔다
+        keep = [r for r in st.read("company") if r["code"] not in codes]
+        rows = keep + rows
+    st.replace("company", rows)
+    return len(targets)

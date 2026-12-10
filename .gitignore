@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+local_db/
+docs/local/
+.env
+*.json.key
+sa*.json

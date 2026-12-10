@@ -1,0 +1,66 @@
+name: Nightly batch
+
+# 매일 03:00 KST(= 18:00 UTC 전날)에 네이버·DART → 구글시트.
+# 첫 백필은 DART 하루 한도(20,000회) 때문에 며칠에 나뉘어 채워진다(이미 받은 건 다시 받지 않는다).
+# GitHub은 60일 동안 커밋이 없는 리포의 예약 워크플로를 멈추므로, 실행 기록(status.json)을 커밋해 살려 둔다.
+on:
+  schedule:
+    - cron: "0 18 * * *"
+  workflow_dispatch:
+    inputs:
+      steps:
+        description: "단계 (all 또는 universe,snapshot,prices,dart_q,dart_full,build)"
+        default: all
+      codes:
+        description: "일부 종목만 (예: 005930,000660) — 비우면 전 종목"
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+jobs:
+  batch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: Batch
+        env:
+          STORE: sheets
+          GCP_SA_JSON: ${{ secrets.GCP_SA_JSON }}
+          SHEET_ID: ${{ secrets.SHEET_ID }}
+          DART_API_KEY: ${{ secrets.DART_API_KEY }}
+          PYTHONUNBUFFERED: "1"
+        run: |
+          if [ -z "$GCP_SA_JSON" ] || [ -z "$SHEET_ID" ]; then
+            echo "::error::GCP_SA_JSON / SHEET_ID 시크릿이 없습니다 (README의 설정 순서 참고)"; exit 1
+          fi
+          python batch.py --steps "${{ inputs.steps || 'all' }}" --codes "${{ inputs.codes }}" | tee batch.log
+
+      - name: Heartbeat
+        if: always()
+        run: |
+          python - <<'PY'
+          import json, datetime
+          now = datetime.datetime.utcnow() + datetime.timedelta(hours=9)
+          lines = [l.strip() for l in open("batch.log", encoding="utf-8")] if __import__("os").path.exists("batch.log") else []
+          json.dump({"last_run": now.strftime("%Y-%m-%d %H:%M KST"),
+                     "summary": [l for l in lines if ":" in l and not l.startswith("  !")][-12:]},
+                    open("docs/status.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/status.json
+          git diff --cached --quiet || git commit -m "batch: $(date -u +%F)" && git push || true
