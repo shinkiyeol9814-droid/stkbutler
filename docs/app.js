@@ -115,6 +115,7 @@
       callback: (resp) => {
         if (resp.error) return showLogin("로그인이 취소되었거나 실패했습니다.");
         if (!google.accounts.oauth2.hasGrantedAllScopes(resp, SHEETS_SCOPE)) { state.needConsent = true; return showLogin(SCOPE_MSG); }
+        state.needConsent = false;
         state.token = { access_token: resp.access_token, exp: Date.now() + (resp.expires_in - 60) * 1000 };
         sessionStorage.setItem("stk:token", JSON.stringify(state.token));
         start().catch(fail);
@@ -151,7 +152,7 @@
   }
 
   function logout(msg, noAccess = false) {
-    if (state.token && window.google?.accounts?.oauth2 && !msg) google.accounts.oauth2.revoke(state.token.access_token, () => {});
+    // 토큰은 버리기만 한다. revoke하면 구글에 준 동의 자체가 취소돼 다음 로그인 때 동의 화면을 처음부터 다시 거친다.
     sessionStorage.removeItem("stk:token");
     if (!msg || noAccess) localStorage.removeItem("stk:universe");   // 직접 로그아웃했거나 권한이 없으면 지운다
     state.token = null;
