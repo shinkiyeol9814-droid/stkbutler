@@ -85,9 +85,9 @@ class SheetStore:
 
     def __init__(self):
         import gspread
-        info = json.loads(os.environ["GCP_SA_JSON"])
+        info = json.loads(_env("GCP_SA_JSON"))
         self.gc = gspread.service_account_from_dict(info)
-        self.sh = self.gc.open_by_key(os.environ["SHEET_ID"])
+        self.sh = self.gc.open_by_key(_env("SHEET_ID"))
         self._ws = {w.title: w for w in self.sh.worksheets()}
 
     def ws(self, tab):
@@ -127,6 +127,11 @@ class SheetStore:
         data = [[_cell(r.get(h)) for h in hdr] for r in rows]
         for i in range(0, len(data), self.CHUNK):
             w.append_rows(data[i:i + self.CHUNK], value_input_option="RAW", insert_data_option="INSERT_ROWS")
+
+
+def _env(k):
+    """시크릿 앞의 BOM·공백 제거 (PowerShell로 넣으면 BOM이 붙는다)."""
+    return os.environ.get(k, "").lstrip("\ufeff").strip()
 
 
 def _col(n):

@@ -26,7 +26,7 @@ class RateLimited(Exception):
 
 
 def key():
-    k = os.environ.get("DART_API_KEY", "").strip()
+    k = os.environ.get("DART_API_KEY", "").lstrip("\ufeff").strip()
     if not k:
         raise RuntimeError("DART_API_KEY 환경변수가 없습니다")
     return k
