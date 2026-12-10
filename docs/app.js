@@ -144,6 +144,7 @@
   function logout(msg, noAccess = false) {
     if (state.token && window.google?.accounts?.oauth2 && !msg) google.accounts.oauth2.revoke(state.token.access_token, () => {});
     sessionStorage.removeItem("stk:token");
+    if (!msg || noAccess) localStorage.removeItem("stk:universe");   // 직접 로그아웃했거나 권한이 없으면 지운다
     state.token = null;
     state.codeRows = null;
     state.screen = null;
@@ -152,13 +153,24 @@
     showLogin(msg || "", noAccess);
   }
 
+  // 로그인 직후 화면을 바로 띄운다. 종목 목록(약 2,700행)은 지난번 것을 먼저 쓰고, 시트에서 새로 받아 바꾼다.
   async function start() {
-    state.user = await api("me");
-    state.universe = (await api("universe")) || [];
     $("#login").hidden = true;
     $("#app").hidden = false;
-    $("#who").textContent = state.user?.email ? `${state.user.name || ""} (${state.user.email})` : "";
-    route();
+    const cached = LS.get("universe", null)?.rows || [];
+    state.universe = cached;
+    const [, code] = location.hash.split("/");
+    const needsList = !code || code === "watch";                   // 홈·관심기업만 종목 목록이 있어야 그릴 수 있다
+    if (cached.length || !needsList) route();
+    else $("#view").innerHTML = `<div class="loading">종목 목록을 불러오는 중…</div>`;
+    api("me").then((u) => {
+      state.user = u;
+      $("#who").textContent = u?.email ? `${u.name || ""} (${u.email})` : "";
+    }).catch(() => {});
+    state.universe = (await api("universe")) || [];
+    try { LS.set("universe", { t: Date.now(), rows: state.universe }); } catch { /* 저장 공간 부족은 무시 */ }
+    const [, now] = location.hash.split("/");
+    if (!now || now === "watch") route();                         // 새 목록으로 홈·관심기업을 다시 그린다
   }
 
   // ------------------------------------------------------------------ 숫자
