@@ -623,6 +623,33 @@
     Promise.resolve(window.STK_PAGES[name](ctx)).catch((e) => { if (!ctx.onAuth(e)) $("#view").innerHTML = `<div class="loading err">${esc(e.message)}</div>`; });
   }
 
+  // ------------------------------------------------------------------ 버전 이력 (docs/changelog.json)
+  let changelog = null;
+  async function loadChangelog() {
+    try {
+      changelog = (await (await fetch(`changelog.json?t=${Date.now()}`)).json()).versions || [];
+      const btn = $("#ver-btn");
+      if (changelog[0]) {
+        btn.textContent = `v${changelog[0].v}`;
+        const seen = localStorage.getItem("stk:ver-seen");
+        btn.classList.toggle("new", seen !== changelog[0].v);       // 새 버전이 나오면 점 표시
+      }
+    } catch { /* 이력이 없어도 앱은 그대로 */ }
+  }
+  function showChangelog() {
+    if (!changelog?.length) return;
+    localStorage.setItem("stk:ver-seen", changelog[0].v);
+    $("#ver-btn").classList.remove("new");
+    const box = document.createElement("div");
+    box.className = "panel";
+    box.innerHTML = `<div class="panel-box narrow ver-box"><div class="panel-h"><b>버전 이력</b><button class="x" data-close>×</button></div>
+      <div class="ver-list">${changelog.map((v, i) => `<section class="ver-i"><div class="ver-h"><b>v${esc(v.v)}</b>${i === 0 ? '<span class="badge">최신</span>' : ""}
+        <span class="muted small">${esc(v.d)}</span></div><ul>${v.items.map((t) => `<li>${esc(t)}</li>`).join("")}</ul></section>`).join("")}</div></div>`;
+    box.addEventListener("click", (e) => { if (e.target === box || e.target.closest("[data-close]")) box.remove(); });
+    document.addEventListener("keydown", function esc_(e) { if (e.key === "Escape") { box.remove(); document.removeEventListener("keydown", esc_); } });
+    document.body.appendChild(box);
+  }
+
   // ------------------------------------------------------------------ 테마 (기본 다크)
   function setTheme(t) {
     if (t === "light") document.documentElement.dataset.theme = "light";
@@ -708,6 +735,7 @@
       return renderRecent();
     }
     if (e.target.id === "logout") logout();
+    if (e.target.id === "ver-btn") showChangelog();
     if (e.target.id === "theme-btn") {
       setTheme(document.documentElement.dataset.theme === "light" ? "dark" : "light");
       if (!$("#app").hidden) route();          // 차트 색을 새 테마로 다시 그린다
@@ -726,6 +754,7 @@
     setTheme(document.documentElement.dataset.theme === "light" ? "light" : "dark");
     setupSearch();
     renderRecent();
+    loadChangelog();
     if (CFG.API_URL === "local" || state.token) start().catch(fail);
     else showLogin();
   });

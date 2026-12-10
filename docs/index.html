@@ -36,7 +36,10 @@
   <!-- 앱 -->
   <div id="app" class="app" hidden>
     <aside class="side">
-      <a class="brand" href="#/"><span class="logo">S</span>StkButler</a>
+      <div class="brand-row">
+        <a class="brand" href="#/"><span class="logo">S</span>StkButler</a>
+        <button id="ver-btn" class="ver" type="button" title="버전 이력"></button>
+      </div>
       <details class="navgrp" open data-grp="co">
         <summary>기업 분석</summary>
         <nav class="nav">
@@ -57,7 +60,6 @@
           <a href="#/insight/signal" data-nav="insight/signal">투자신호</a>
           <a href="#/insight/sector" data-nav="insight/sector">업종</a>
           <a href="#/insight/market" data-nav="insight/market">시장</a>
-          <a href="#/insight/memo" data-nav="insight/memo">메모</a>
         </nav>
       </details>
       <details class="navgrp" open data-grp="flow">

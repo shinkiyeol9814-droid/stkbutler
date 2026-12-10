@@ -61,7 +61,20 @@ button { font: inherit; cursor: pointer; }
 .app { display: grid; grid-template-columns: 210px 1fr; min-height: 100vh; }
 .side { background: var(--surface); border-right: 1px solid var(--line); padding: 18px 14px; display: flex;
   flex-direction: column; gap: 6px; position: sticky; top: 0; height: 100vh; }
-.side .brand { margin: 0 6px 14px; }
+.side .brand { margin: 0; }
+.brand-row { display: flex; align-items: center; justify-content: space-between; margin: 0 6px 14px; }
+.ver { position: relative; border: 1px solid var(--line); background: var(--surface2); color: var(--muted); border-radius: 999px;
+  padding: 2px 8px; font-size: 11px; font-variant-numeric: tabular-nums; }
+.ver:hover { color: var(--text); border-color: var(--muted); }
+.ver:empty { display: none; }
+.ver.new::after { content: ""; position: absolute; top: -2px; right: -2px; width: 7px; height: 7px; border-radius: 50%; background: var(--up); }
+.ver-box { height: auto; max-height: 80vh; }
+.ver-list { overflow: auto; padding: 6px 18px 18px; }
+.ver-i { padding: 12px 0; border-bottom: 1px solid var(--line); }
+.ver-i:last-child { border-bottom: 0; }
+.ver-h { display: flex; align-items: center; gap: 8px; }
+.ver-h .muted { margin-left: auto; }
+.ver-i ul { margin: 8px 0 0; padding-left: 18px; color: var(--text2); line-height: 1.65; font-size: 13px; }
 .nav a { display: block; padding: 9px 10px; border-radius: 8px; font-weight: 500; }
 .nav a:hover, .nav a.on { background: var(--surface2); }
 .side-sec { margin: 16px 10px 4px; font-size: 12px; color: var(--muted); }
@@ -285,12 +298,6 @@ a.co { color: var(--accent); font-weight: 600; margin-right: 4px; }
 .comp td, .comp th { text-align: right; }
 .econ { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
 .econ table.data td:first-child { position: static; background: none; }
-.memo-new { display: grid; gap: 8px; margin-bottom: 14px; }
-.memo-new textarea { width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 10px; font: inherit; resize: vertical; }
-.memos { display: grid; gap: 10px; }
-.memo-h { display: flex; gap: 10px; align-items: center; }
-.memo-h .x { margin-left: auto; border: 0; background: none; color: var(--muted); font-size: 16px; }
-.memo-b { white-space: pre-wrap; margin-top: 6px; line-height: 1.6; }
 .navgrp .nav a { padding-top: 7px; padding-bottom: 7px; }
 .catpick { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px 10px; margin-bottom: 14px; max-height: 380px; overflow: auto; }
 .catpick label { display: flex; gap: 6px; align-items: center; font-size: 13px; }

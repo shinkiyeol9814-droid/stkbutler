@@ -1,8 +1,8 @@
-// 인사이트 — 피드·공시·리포트·뉴스·투자신호·업종·시장·메모. 데이터는 배치가 시트에 쌓은 탭(butler/insight.py).
+// 인사이트 — 피드·공시·리포트·뉴스·투자신호·업종·시장. 데이터는 배치가 시트에 쌓은 탭(butler/insight.py).
 (() => {
   "use strict";
   const TABS = [["feed", "피드"], ["disclosure", "공시·IR"], ["research", "리포트"], ["news", "뉴스"], ["signal", "투자신호"],
-    ["sector", "업종"], ["market", "시장"], ["memo", "메모"]];
+    ["sector", "업종"], ["market", "시장"]];
   const DCATS = ["전체", "실적", "주주가치", "계약·투자", "지분·이슈", "자본구조", "투자위험", "IR", "기타"];
   const IMPORTANT = new Set(["실적", "주주가치", "계약·투자", "자본구조", "투자위험"]);
   const dartUrl = (no) => `https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${no}`;
@@ -220,33 +220,7 @@
       return null;
     }
 
-    // ---------------------------------------------------------------- 메모 (이 브라우저에만 저장)
-    async function memo() {
-      const uni = await api("universe").catch(() => []);
-      const names = Object.fromEntries((uni || []).map((u) => [u[0], u[1]]));
-      const draw = () => {
-        const ms = LS.get("memos", []);
-        body.innerHTML = `<p class="muted small ins-note">메모는 이 브라우저에만 저장됩니다(다른 기기와 공유되지 않음).</p>
-          <div class="card memo-new"><div class="memo-row"><input id="mc" class="psearch inline" placeholder="종목코드 또는 이름 (비워 두면 일반 메모)" list="mlist">
-            <datalist id="mlist">${(uni || []).slice(0, 3000).map((u) => `<option value="${esc(u[1])} ${u[0]}">`).join("")}</datalist></div>
-            <textarea id="mt" rows="3" placeholder="메모 내용"></textarea><div><button class="btn" id="ms">저장</button></div></div>
-          <div class="memos">${ms.length ? ms.map((m, i) => `<div class="card memo"><div class="memo-h">${m.code ? co(m.code, names[m.code] || m.code) : "<b>일반</b>"}
-            <span class="muted small">${esc(m.at)}</span><button class="x" data-del="${i}" title="지우기">×</button></div><div class="memo-b">${esc(m.text)}</div></div>`).join("") : empty("아직 메모가 없습니다.")}</div>`;
-        body.querySelector("#ms").onclick = () => {
-          const text = body.querySelector("#mt").value.trim(); if (!text) return;
-          const raw = body.querySelector("#mc").value.trim();
-          const code = (raw.match(/\b(\d{6})\b/) || [])[1] || (uni || []).find((u) => u[1] === raw)?.[0] || "";
-          const list = LS.get("memos", []);
-          list.unshift({ code, text, at: new Date().toLocaleString("ko-KR") });
-          LS.set("memos", list); draw();
-        };
-        body.querySelectorAll("[data-del]").forEach((b) => (b.onclick = () => { const l = LS.get("memos", []); l.splice(+b.dataset.del, 1); LS.set("memos", l); draw(); }));
-      };
-      draw();
-      return null;
-    }
-
-    const R = { feed, disclosure, research, news, signal, sector, market, memo };
+    const R = { feed, disclosure, research, news, signal, sector, market };
     const html = await R[tab]();
     if (html != null) body.innerHTML = html;
   };

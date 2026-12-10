@@ -1,17 +1,238 @@
 # AGENTS.md
 
-AI 코딩 에이전트용 메모. 설정·구조는 README.md 참고.
+AI 코딩 에이전트(Claude Code 등)를 위한 프로젝트 가이드. 코드를 고치기 전에 이 파일부터 읽을 것.
+설정 절차·시트 탭 목록은 README.md에 있다. 이 파일은 "왜 이렇게 만들었나"와 "건드리면 깨지는 것"을 적는다.
 
-- **공개 리포.** 비밀값(DART 키, 서비스계정 JSON, 시트 ID)·수집 데이터를 커밋하지 말 것. 데이터는 구글시트에만 둔다.
-  `docs/status.json`(배치 실행 시각·건수)만 예외 — 예약 워크플로가 60일 무커밋으로 멈추지 않게 하는 용도.
-- 화면 디자인·코드는 독자적으로 작성한다. 참고한 상용 서비스(butler.works)의 코드·로고·문구·브랜딩을 가져오지 말 것.
-- 색: 상승 빨강 `--up`, 하락 파랑 `--down` (한국 관례). 차트는 축 하나만(단위가 다른 값은 카드를 나눈다).
-- 프런트엔드는 빌드 도구 없는 순수 HTML/CSS/JS + ECharts(CDN). 데이터는 로그인한 사용자의 읽기 전용 토큰으로 Sheets API를 직접 읽는다(company 탭 A열로 행을 찾고 C열 JSON 한 칸). 회사망에서 script.google.com이 막혀 Apps Script는 쓰지 않는다.
-- 금액 단위: 시트 원본은 DART=원, 네이버=억원. 화면용 묶음(company 탭)은 모두 억원.
-- 분기 손익은 보고서 값 그대로(1~3분기 = 3개월), 4분기 = 연간 − 3분기 누적(butler/build.py).
+---
+
+## 프로젝트 개요
+
+상장사를 검색하면 사업·재무·펀더멘탈·밸류에이션·주주환원·주식·컨센서스를 차트로 보여 주고, 스크리너·인사이트를
+함께 제공하는 개인용 기업분석 사이트. 2026-12-10에 새로 만들었다. butler.works와 같은 기능을 목표로 하지만
+**화면 디자인·코드·문구는 독자적으로 작성**한다(그 서비스의 코드·로고·문구·브랜딩·이름을 가져오지 말 것).
+
+- 사이트: https://shinkiyeol9814-droid.github.io/stkbutler/
+- 리포: `shinkiyeol9814-droid/stkbutler` (**공개**)
+- 데이터: 비공개 구글시트 `StkButler_DB` (ID는 `docs/config.js` — 공개돼도 되는 값. 접근은 시트 공유가 막는다)
+- 자매 프로젝트: `D:\Claude\kosdaq-surge` (거래대금 급증·투신·종합 수급). 나중에 합칠 수 있게 Python 3.12·requests,
+  GitHub Actions + Pages 구조를 맞췄다. 그 화면은 이 앱 안에 iframe으로 들어온다(아래 '수급·급증').
+
+```
+ 새벽 03:00 KST  nightly.yml ─▶ 네이버(시세·요약재무·월봉·컨센서스) + DART(10년 재무·배당·직원) ─┐
+ 평일 낮 4회     insight.yml ─▶ DART 공시 + 네이버 리포트·뉴스·업종·지수·경제지표             ─┴▶ 구글시트
+                                         (서비스 계정으로 쓰기)                                    ▲
+ 브라우저 ─ GitHub Pages(docs/) ─ 구글 로그인(spreadsheets.readonly 토큰) ─ Sheets API로 직접 읽기 ─┘
+```
+
+| 환경 | 버전 |
+|---|---|
+| GitHub Actions | Python 3.12 (워크플로에 고정) |
+| 로컬 | Python 3.13 |
+| 프런트엔드 | 빌드 도구 없음. 순수 HTML/CSS/JS + ECharts 5.5.1(CDN) + Pretendard(CDN) |
+
+의존성은 `requests`, `gspread`(+`google-auth`)뿐이다. 무거운 라이브러리(pandas 등)를 들이지 말 것.
+
+---
+
+## ⚠️ 절대 하지 말 것
+
+- **비밀값·데이터 커밋 금지.** DART 키, 서비스 계정 JSON, 수집 데이터(`local_db/`, `docs/local/`)는 공개 리포에 올리지 않는다.
+  예외는 `docs/status.json`(배치 실행 시각·건수) 하나 — 60일 무커밋이면 GitHub이 예약 워크플로를 멈추므로 살려 두는 용도.
+- **Apps Script를 다시 쓰지 말 것.** 사용자 회사망에서 `script.google.com`이 막혀 있다(TLS 단계에서 끊김). 그래서 프런트가
+  Sheets API를 직접 읽는 구조로 바꿨다.
+- **시크릿을 PowerShell 파이프로 넣지 말 것.** UTF-8 BOM이 붙어 첫 배치가 "Unexpected UTF-8 BOM"으로 죽었다.
+  `printf '%s' "$값" | gh secret set 이름` 으로 넣는다. 코드도 방어한다(`store._env`, `dart.key`가 BOM을 벗긴다).
+- 사용자를 대신해 OAuth 동의·결제·계정 설정을 바꾸지 말 것. 구글 클라우드 설정 변경은 사용자 확인 뒤에만.
+
+---
+
+## 색·차트 규칙
+
+| 상태 | 색 |
+|---|---|
+| 상승 / 양수 | 빨강 `--up` (다크 `#ef5350`, 라이트 `#e5484d`) |
+| 하락 / 음수 | 파랑 `--down` (다크 `#4a8ff0`, 라이트 `#1d6fd8`) |
+
+- **다크가 기본.** `:root`가 다크, `:root[data-theme="light"]`가 라이트. 사용자가 고른 값은 localStorage `stk:theme`.
+  `index.html` 머리의 인라인 스크립트가 첫 그림 전에 테마를 정한다(깜빡임 방지).
+- 색은 CSS 변수로만. 차트는 그릴 때 `getComputedStyle`로 변수를 읽으므로 테마를 바꾸면 `route()`로 다시 그린다.
+- 계열 색 `--s1..--s8`은 고정 순서(파랑·주황·청록·노랑·분홍·초록·보라·빨강). 다크 값은 다크 배경 `#161a20`에서
+  색각 이상 구분·대비 검증을 통과한 단계다. 임의로 바꾸지 말 것.
+- **차트는 y축 하나.** 단위가 다른 값(예: 매출과 이익률, 시장심리와 코스피)은 카드나 차트를 나눈다.
+- 모든 차트 카드에 표 보기 전환이 있다(색만으로 구분되지 않게).
+
+---
+
+## 파일 구조
+
+| 경로 | 역할 |
+|---|---|
+| `batch.py` | 배치 진입점. `--steps all\|a,b` `--codes 005930,...`. 단계별 try/except — 한 단계가 죽어도 다음 단계(특히 build)는 돈다 |
+| `butler/naver.py` | 네이버 공개 API: 시총순 목록, 종목 요약(integration), 요약재무, 월봉. `pmap`(스레드 8) |
+| `butler/dart.py` | DART OpenAPI: 고유번호, 다중회사 주요계정, 전체 재무제표, 배당, 기업개요, 주식수, 직원·임원. 호출 수 `CALLS` |
+| `butler/store.py` | 저장소. `SCHEMA`(탭 → 헤더), `LocalStore`(local_db/*.csv) / `SheetStore`(gspread), `Meta`(진행 상태) |
+| `butler/build.py` | 원본 탭 → 종목별 JSON(`company` 탭) + 스크리너 표(`screen`) + 투자신호(`signal`) |
+| `butler/screen.py` | 스크리너 지표 계산. **`COLS`가 screen 탭 헤더** |
+| `butler/signals.py` | 투자신호 규칙 |
+| `butler/insight.py` | 공시·리포트·뉴스·업종·지수·환율·경제지표 수집, 시장심리 지수 계산 |
+| `tools/export_local.py` | local_db → docs/local/*.json (로그인 없는 로컬 미리보기용) |
+| `docs/index.html` | 로그인 화면 + 앱 틀(사이드바 메뉴 3묶음) |
+| `docs/app.js` | 데이터 계층(Sheets API), 로그인(GIS 토큰), 라우터, 기업 화면(탭·카드·차트), 검색, 테마, 버전 이력 |
+| `docs/screener.js` | 스크리너 화면 — `window.STK_PAGES.screener` |
+| `docs/insight.js` | 인사이트 화면 — `window.STK_PAGES.insight` |
+| `docs/changelog.json` | 앱의 '버전 이력'(사이드바 위 버전 단추). **아래 '버전 이력 규칙' 참고** |
+| `docs/config.js` | OAuth 클라이언트 ID·시트 ID(공개 값). `?local` 로컬 모드, `?surge=local` |
+| `docs/privacy.html` | 개인정보처리방침 — OAuth 앱 '게시' 상태에 필요(지우지 말 것) |
+| `.github/workflows/nightly.yml` | 매일 03:00 KST 전 단계 + Heartbeat(status.json 커밋) |
+| `.github/workflows/insight.yml` | 평일 KST 08:30·12:30·16:30·19:30 인사이트 단계만 |
+
+---
+
+## 접근 제어 (서버 없음)
+
+- **접근 = 데이터 시트의 공유 목록.** 프런트는 로그인한 사용자의 `spreadsheets.readonly` 토큰으로 시트를 읽고,
+  공유받지 않은 계정은 구글이 403을 낸다. 앱은 이를 `AuthError(noAccess)`로 받아 **접근 요청하기**(시트 URL을 열어
+  구글 기본 '액세스 요청') 단추와 **다른 계정으로 로그인**을 보여 준다. 관리자는 요청 메일에서 뷰어로 공유만 하면 된다.
+- OAuth 앱은 **게시(프로덕션)** 상태. 테스트 사용자 등록이 필요 없다. 구글 심사를 받지 않아 첫 로그인에 '확인되지 않은 앱'
+  경고가 뜨고, 사용자 한도는 **평생 100명**(재설정 불가). 민감 범위(spreadsheets.readonly)라 심사 없이 한도가 풀리지 않는다.
+  게시에는 홈페이지·개인정보처리방침 URL이 필요해 `docs/privacy.html`을 둔다.
+- 토큰은 sessionStorage `stk:token`(탭을 닫으면 사라짐). 401 → 다시 로그인, 403/404 → 접근 요청 화면.
+- 배치는 서비스 계정(`stkbutler-batch@stkbutler.iam.gserviceaccount.com`, 시트 편집자)으로 쓴다.
+
+---
+
+## 배치 단계와 시각
+
+`batch.py --steps all` 순서: universe → snapshot → prices → dart_q → dart_full → dart_emp → disclosure → research
+→ news → sector → market → build.
+
+| 단계 | 하는 일 | 증분 규칙 |
+|---|---|---|
+| universe | 코스피·코스닥 시총순 목록(ETF·ETN 제외, 우선주 포함) + DART 고유번호 | 매일 전체 교체 |
+| snapshot | 종목 요약·요약재무(연간·분기·추정) | 매일 전체(8스레드, 약 2.5분) |
+| prices | 월봉 | 없는 종목은 2015년부터, 있으면 지난달까지 빠진 달만 |
+| dart_q | 분기 주요계정(100개사 한 번에) | 없는 (종목, 분기)만. 제출 기한 + 60일 지난 분기는 `meta.dart_q_done`에 넣고 건너뜀 |
+| dart_full | 사업보고서 전체 재무제표·배당·기업개요·주식수 | 앵커 연도(fy, fy−3, …)만 부른다 — 한 번에 3개년이 온다. 시총 큰 순 |
+| dart_emp | 직원·임원 현황(최근 두 해) | 없는 것만. 남은 DART 몫으로 |
+| disclosure | 상장사 공시(코스피 Y·코스닥 K) | 마지막 날짜 하루 전부터 다시 받아 합침. 30일 보관 |
+| research / news | 증권사 리포트 / 증시 주요 뉴스 | 합쳐서 90일 / 3일 보관 |
+| sector | 네이버 업종 79개 + 소속 종목, 기간 수익률 | 매번 교체 |
+| market | 코스피·코스닥·원/달러 일별, 시장 폭, 외국인, 시장심리 | 첫 실행 2015년부터, 이후 최근 40일만 다시 받아 합침 |
+| build | company·screen·signal | 매번 다시 만든다(`--codes`면 그 종목만 바꾸고 나머지 유지, signal은 전체 실행 때만) |
+
+- **DART 한도:** 하루 20,000회. 배치 몫은 `DART_BUDGET`(기본 15,000) — 낮 인사이트(공시 목록 수십 회) 몫을 남긴다.
+  status 020이면 `RateLimited` → 그날은 멈추고 다음 날 이어서. 첫 백필은 2~3일 밤에 나뉜다.
+- 두 워크플로는 concurrency 그룹 **`sheet-writer`** 를 공유한다(동시에 시트를 쓰지 않게). 새 워크플로도 같은 그룹을 쓸 것.
+- nightly는 timeout 300분. 평소(백필 뒤)는 15~30분.
+
+---
+
+## 데이터 규칙
+
+- 금액 단위: 시트 원본은 DART=원, 네이버 요약재무=억원. 화면용(`company` JSON, `screen`)은 모두 **억원**.
+  예외: 주가·주당 값은 원, 평균급여는 만원.
+- 분기 손익은 보고서 값 그대로(1~3분기 = 3개월). **4분기 = 연간 − 3분기 누적**(`build.quarters`, 누적값 `*_cum` 우선).
+- 연간은 전체 재무제표(dart_y)가 주요계정(dart_q 4분기)보다 우선. 연결(CFS) 우선, 없으면 별도(OFS).
 - 12월 결산이 아닌 회사는 분기 라벨이 실제 회계 분기와 어긋난다(알려진 한계).
-- 자매 프로젝트: `kosdaq-surge`(같은 계정, 공개). 나중에 합칠 수 있게 Python 3.12·requests 기반, GitHub Actions + Pages 구조를 맞췄다.
-- 화면 구성: app.js(라우터·기업 화면) + screener.js·insight.js(`window.STK_PAGES`에 등록). 스크리너 지표 키는 butler/screen.py COLS와 screener.js의 M이 같아야 한다.
-- 수급·급증 메뉴는 kosdaq-surge 페이지를 iframe(`?embed=1&theme=dark|light`)으로 띄운다. 그 데이터를 시트로 옮기지 않는다.
-- 투자신호는 숫자로 확인되는 사실만(butler/signals.py). 전망·권유 문구를 넣지 않는다.
-- 새벽 배치(nightly.yml)와 낮 인사이트(insight.yml)는 concurrency 그룹 `sheet-writer`로 한 번에 하나만 시트를 쓴다.
+- `company` 탭: 종목당 한 행 `(code, updated, json)`. 표는 `{k:[열...], d:[[...]]}` 꼴. **셀 한도 50,000자** —
+  넘치면 사업 설명과 컨센서스 이력부터 줄인다(`MAX_CELL`).
+- 시트 전체 한도 1,000만 셀. 지금 약 650만 셀(price_m이 가장 큼). 새 탭은 보관 기간을 꼭 둘 것.
+- 종목코드는 시트에서 숫자로 읽힐 수 있다 → 프런트는 `pad()`로 6자리를 맞춘다. 코드 열은 문자열로 다룰 것.
+
+### 스크리너 (`screen` 탭)
+- **키 이름은 세 곳이 같아야 한다:** `butler/screen.py`의 `COLS`·`row()`, `docs/screener.js`의 `M`. 하나만 바꾸면 필터가 조용히 빈다.
+- TTM = 최근 4개 분기 합(DART). DART가 없으면 네이버 분기 4개, 그것도 없으면 네이버 최근 연간. 성장률은 1년 전 TTM과 비교.
+- 기간 수익률은 **월말 종가** 대비 현재가(일봉을 저장하지 않는다). 1주 수익률이 없는 이유.
+- 값이 없는 종목은 그 필터에서 빠진다(화면에 안내 문구).
+- 필터 상태·내 필터는 localStorage(`scr:*`). 서버에 저장하지 않는다.
+
+### 투자신호 (`butler/signals.py`)
+- **숫자로 확인되는 사실만.** "~할 수 있는가?" 같은 전망·해석·매수 권유 문구를 넣지 말 것(화면에도 '권유 아님' 안내).
+- 서프라이즈는 같은 분기의 마지막 컨센서스(consensus_hist, 월 1회 기록) 영업이익과 실제 값의 차이 ±10% 이상.
+
+### 시장심리 지수 (`insight.fear_greed`)
+- 독자 지표(외부 지수를 베끼지 않는다). 구성 7개를 각각 최근 252거래일 백분위로 바꿔 평균, 3개 이상 있을 때만 값.
+  모멘텀(코스피÷125일 평균), 가격 강도(52주 범위 내 위치), 변동성(20일, 역), 원/달러 20일 변화(역),
+  상승 종목 비율(10일 평균), 52주 고가 근처 − 저가 근처 종목 비율, 외국인 10일 순매수.
+- 시장 폭·신고가·외국인은 그날 스냅샷으로만 만들 수 있어 **운영 시작일부터 쌓인다**(과거 백필 불가).
+
+### 공시 분류 (`insight.CATS`)
+- 보고서명 키워드로 분류, **위에서부터 먼저 맞는 것**(투자위험 → IR → 실적 → 주주가치 → 자본구조 → 계약·투자 → 지분·이슈 → 기타).
+  순서를 바꾸면 결과가 바뀐다. 예: '기한의이익상실'은 투자위험이 먼저 잡아야 한다.
+
+---
+
+## 외부 API에서 알아낸 것 (바꾸기 전에 읽을 것)
+
+**네이버** (키 없음, 미국 러너에서도 동작)
+- 시총순 목록 `m.stock.naver.com/api/stocks/marketValue/{KOSPI|KOSDAQ}?page&pageSize=100` — pageSize 100이 상한.
+  받는 사이 순위가 바뀌어 경계 종목이 빠지므로 **두 번 받아 합친다**. `stockEndType == "stock"`만.
+- 종목 요약 `/api/stock/{code}/integration` — totalInfos(PER·EPS·추정PER·PBR·배당·외국인·52주), consensusInfo(목표가·의견 1~5).
+- 요약재무 `/api/stock/{code}/finance/{annual|quarter}` — 행 제목으로 찾는다(`FIN_ROWS`). 금액은 억원.
+- 월봉 `api.stock.naver.com/chart/domestic/item/{code}/month?startDateTime&endDateTime`.
+- 지수 일봉 `api.stock.naver.com/chart/domestic/index/{KOSPI|KOSDAQ}/day` — 2015년부터 한 번에 온다.
+- 원/달러 `api.stock.naver.com/marketindex/exchange/FX_USDKRW/prices?page&pageSize=60` (페이지당 60일).
+- 경제지표 묶음 `m.stock.naver.com/front-api/marketIndex/majors` (환율·국채·국내금리·기준금리·에너지·금속·해운).
+- 업종 `m.stock.naver.com/api/stocks/industry` (79개) / `.../industry/{no}` (소속 종목).
+- 리포트 `m.stock.naver.com/api/research/{company|industry}?page&pageSize=50`, 링크 `m.stock.naver.com/research/{kind}/{id}`.
+- 뉴스 `m.stock.naver.com/front-api/news/category?category=mainnews&page&pageSize=20`
+  (`/api/news/mainnews`는 HTML 오류 페이지를 준다). 링크 `n.news.naver.com/mnews/article/{officeId}/{articleId}`.
+- 외국인 순매수(오늘만) `m.stock.naver.com/api/index/KOSPI/trend`.
+- WiseReport(encparam) 스크래핑은 하지 않는다(자동화 정책상 막혔고, 10년 재무는 DART로 충분).
+
+**DART** (`opendart.fss.or.kr`, 키 `DART_API_KEY`)
+- status `000` 정상, `013` 데이터 없음(→ 빈 목록), `020` 한도 초과(→ `RateLimited`).
+- `fnlttMultiAcnt`는 100개사를 한 번에 — 전 종목·분기 1개에 약 28회.
+- `fnlttSinglAcntAll`(사업보고서)은 당기·전기·전전기 3개년을 준다 → 앵커 연도만 부른다.
+- `list.json`은 corp_code 없이 부르면 **검색 기간 3개월 한도**. page_count 최대 100.
+- `empSttus`(직원), `exctvSttus`(임원)는 사업보고서(11011) 기준.
+
+---
+
+## 화면 (`docs/`)
+
+- 라우팅은 해시: `#/` 홈, `#/watch`, `#/{코드}/{탭}`, `#/screener`, `#/insight/{feed|disclosure|research|news|signal|sector|market}`,
+  `#/surge` `#/flow` `#/inst`(수급·급증). 사이드바 `data-nav`와 `route()`의 `navKey`가 맞아야 현재 메뉴가 강조된다.
+- 새 화면은 별도 파일에서 `window.STK_PAGES.이름 = async (ctx) => {}`로 등록하고 `index.html`에 스크립트를 넣는다.
+  `ctx = {view, api, fmt, esc, LS, sub, css, echarts, charts, onAuth}`. 차트는 `ctx.charts`에 넣어야 화면 전환 때 정리된다.
+- 데이터 읽기는 `api(action)` 한 곳으로: `universe`, `company`, `screen`(세션 1회), `insight`(탭별 10분 캐시).
+- 로컬 미리보기: `?local`이면 로그인 없이 `docs/local/*.json`을 읽는다(인사이트는 `insight_{탭}.json`).
+- **수급·급증:** kosdaq-surge 페이지를 iframe으로 띄운다 — `…/kosdaq-surge/?embed=1&theme=dark|light#{flow|inst}`.
+  kosdaq-surge 쪽이 `embed`면 머리글·화면 탭을 숨기고 `theme`로 테마를 맞춘다. 데이터는 그 리포 JSON 그대로 두고
+  시트로 옮기지 않는다(공개 시세 데이터이고 하루 4번 갱신이라 시트보다 낫다). 같은 github.io 출처라 CORS 문제 없음.
+- 메모 기능은 사용자 요청으로 뺐다(2026-12-10). 다시 넣지 말 것.
+
+---
+
+## 버전 이력 규칙
+
+- 앱 사이드바 위의 `vX.Y` 단추가 `docs/changelog.json`을 연다. 새 버전이 나오면 단추에 빨간 점(localStorage `stk:ver-seen`).
+- **기능·화면을 바꾸면 커밋 전에 맨 위에 새 버전을 추가할 것** — `{ "v": "1.6", "d": "YYYY-MM-DD", "items": ["…"] }`, 최신이 처음.
+  작은 수정은 부 버전(1.5 → 1.6), 큰 개편은 주 버전. 사용자 입장의 변화를 한국어 한두 문장으로. 내부 리팩터링·데이터만 바뀐 건 넣지 않는다.
+
+---
+
+## 로컬 실행
+
+```powershell
+pip install -r requirements.txt
+python batch.py --codes 005930,000660 --steps universe,snapshot,prices,build   # local_db/*.csv (STORE 기본 local)
+python tools/export_local.py                                                   # docs/local/*.json
+python -m http.server 8000 --directory docs                                    # http://localhost:8000/?local
+```
+
+- DART 키는 GitHub 시크릿에만 있다. 로컬에서 DART 단계를 돌리려면 `$env:DART_API_KEY`를 직접 넣는다.
+  공시(disclosure) 같은 DART 단계는 Actions에서 확인한다(`gh workflow run insight.yml`).
+- `local_db/`, `docs/local/`은 커밋하지 않는다(.gitignore).
+- 파일은 LF로 쓴다(Python은 `newline="\n"`).
+- 브라우저 캐시 때문에 고친 JS가 안 보이면 `?r=숫자`를 붙여 연다.
+
+---
+
+## 확인할 곳
+
+- 실행 기록: https://github.com/shinkiyeol9814-droid/stkbutler/actions — 단계마다 "단계: 건수"와 걸린 초가 찍힌다.
+  `!! 단계 실패:`가 있으면 그 단계만 실패한 것(다음 단계는 돌았다).
+- `docs/status.json`: 마지막 새벽 배치 시각과 요약.
+- GCP 콘솔(프로젝트 `stkbutler`) → Google 인증 플랫폼: 게시 상태·사용자 수(100명 한도).
+- Pages 설정: Settings → Pages (main `/docs`).
