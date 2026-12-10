@@ -1,6 +1,8 @@
 name: Nightly batch
 
-# 매일 03:00 KST(= 18:00 UTC 전날)에 네이버·DART → 구글시트.
+# 매일 03:00 KST에 네이버·DART → 구글시트. 시각은 cron-job.org → scheduler.yml이 깨운다.
+# 아래 schedule은 tick이 끊겼을 때를 위한 예비다(GitHub schedule은 몇 시간 늦거나 빠진다).
+# 예비가 늦게 돌 때 그날 이미 돌았으면(status.json의 last_run이 오늘 KST) 건너뛴다.
 # 첫 백필은 DART 하루 한도(20,000회) 때문에 며칠에 나뉘어 채워진다(이미 받은 건 다시 받지 않는다).
 # GitHub은 60일 동안 커밋이 없는 리포의 예약 워크플로를 멈추므로, 실행 기록(status.json)을 커밋해 살려 둔다.
 on:
@@ -29,14 +31,26 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      - name: Guard
+        id: guard
+        if: github.event_name == 'schedule'
+        run: |
+          today=$(TZ=Asia/Seoul date +%F)
+          if grep -q "\"last_run\": \"$today" docs/status.json 2>/dev/null; then
+            echo "::notice::오늘($today) 이미 돌았음 — 예비 실행 건너뜀"; echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: actions/setup-python@v6
+        if: steps.guard.outputs.skip != 'true'
         with:
           python-version: "3.12"
           cache: pip
 
       - run: pip install -r requirements.txt
+        if: steps.guard.outputs.skip != 'true'
 
       - name: Batch
+        if: steps.guard.outputs.skip != 'true'
         env:
           STORE: sheets
           GCP_SA_JSON: ${{ secrets.GCP_SA_JSON }}
@@ -50,7 +64,7 @@ jobs:
           python batch.py --steps "${{ inputs.steps || 'all' }}" --codes "${{ inputs.codes }}" | tee batch.log
 
       - name: Heartbeat
-        if: always()
+        if: always() && steps.guard.outputs.skip != 'true'
         run: |
           python - <<'PY'
           import json, datetime

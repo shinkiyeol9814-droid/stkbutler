@@ -1,0 +1,44 @@
+name: Scheduler
+
+# GitHub 자체 schedule은 몇 시간씩 늦거나 아예 빠진다(2026-12-10 18:00 UTC 새벽 배치가 발화하지 않음).
+# 그래서 cron-job.org 잡 하나가 아래 시각에 repository_dispatch(event_type: tick)를 보내고,
+# 이 워크플로가 KST 시각을 보고 해당 워크플로를 깨운다. 칸에서 ±15분 안이면 그 칸으로 친다.
+#   매일 03:00         → nightly.yml (전 단계)
+#   평일 08:30·12:30·16:30·19:30 → insight.yml
+# 칸에 안 맞는 tick은 아무것도 하지 않는다. 시각 흉내는 수동 실행 입력 at(예: "1 08:30" = 월요일 08:30).
+on:
+  repository_dispatch:
+    types: [tick]
+  workflow_dispatch:
+    inputs:
+      at:
+        description: "시각 흉내 '요일(1=월..7=일) HH:MM' — 비우면 지금"
+        default: ""
+
+permissions:
+  actions: write
+
+jobs:
+  route:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Route
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          AT: ${{ inputs.at }}
+        run: |
+          if [ -n "$AT" ]; then dow=${AT%% *}; hm=${AT#* }; else dow=$(TZ=Asia/Seoul date +%u); hm=$(TZ=Asia/Seoul date +%H:%M); fi
+          now=$((10#${hm%%:*} * 60 + 10#${hm##*:}))
+          near() { local t=$((10#${1%%:*} * 60 + 10#${1##*:})); [ $((now - t)) -ge -15 ] && [ $((now - t)) -le 15 ]; }
+          echo "KST 요일 $dow, $hm"
+          if near 03:00; then
+            gh workflow run nightly.yml && echo "::notice::nightly 시작"; exit 0
+          fi
+          if [ "$dow" -le 5 ]; then
+            for s in 08:30 12:30 16:30 19:30; do
+              if near $s; then gh workflow run insight.yml && echo "::notice::insight 시작 ($s)"; exit 0; fi
+            done
+          fi
+          echo "::notice::이 시각엔 할 일 없음"

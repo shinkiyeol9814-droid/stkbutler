@@ -85,6 +85,7 @@ AI 코딩 에이전트(Claude Code 등)를 위한 프로젝트 가이드. 코드
 | `docs/privacy.html` | 개인정보처리방침 — OAuth 앱 '게시' 상태에 필요(지우지 말 것) |
 | `.github/workflows/nightly.yml` | 매일 03:00 KST 전 단계 + Heartbeat(status.json 커밋) |
 | `.github/workflows/insight.yml` | 평일 KST 08:30·12:30·16:30·19:30 인사이트 단계만 |
+| `.github/workflows/scheduler.yml` | cron-job.org의 `tick`을 받아 KST 시각으로 nightly·insight를 깨운다 |
 
 ---
 
@@ -124,6 +125,18 @@ AI 코딩 에이전트(Claude Code 등)를 위한 프로젝트 가이드. 코드
   status 020이면 `RateLimited` → 그날은 멈추고 다음 날 이어서. 첫 백필은 2~3일 밤에 나뉜다.
 - 두 워크플로는 concurrency 그룹 **`sheet-writer`** 를 공유한다(동시에 시트를 쓰지 않게). 새 워크플로도 같은 그룹을 쓸 것.
 - nightly는 timeout 300분. 평소(백필 뒤)는 15~30분.
+
+### ⚠️ 시각은 cron-job.org가 정한다 (`scheduler.yml`, 2026-12-11)
+GitHub 자체 `schedule`은 믿을 수 없다 — 2026-12-10 18:00 UTC(03:00 KST) 새벽 배치가 **아예 발화하지 않았다**
+(자매 프로젝트 Stkapp에서도 7~10시간 지연을 실측). 그래서:
+- cron-job.org 잡 **`stkbutler_tick`** 하나가 매일 KST 시 {3, 8, 12, 16, 19} × 분 {0, 30}에
+  `POST https://api.github.com/repos/shinkiyeol9814-droid/stkbutler/dispatches` 본문 `{"event_type": "tick"}`을 보낸다.
+  (Stkapp에서 안 쓰게 된 `run_surge_batch` 잡을 이름·주소를 바꿔 재활용.) 토큰은 fine-grained, Contents: Read and write,
+  **cron-job.org에만** 있다 — 리포·시크릿에 넣지 말 것.
+- `scheduler.yml`이 KST 시각을 보고 ±15분 안의 칸만 실행: 매일 03:00 → nightly, 평일 08:30·12:30·16:30·19:30 → insight.
+  나머지 tick은 아무것도 안 한다. 시험은 수동 실행 입력 `at`(예: `4 08:30` = 목요일 08:30).
+- 각 워크플로의 `schedule`은 tick이 끊겼을 때를 위한 **예비**로 남겼다. nightly 예비는 그날(KST) 이미 돌았으면
+  (`docs/status.json`의 `last_run`) 건너뛴다. insight는 두 번 돌아도 합치기만 하므로 막지 않는다.
 
 ---
 
