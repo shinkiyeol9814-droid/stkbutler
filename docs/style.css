@@ -138,3 +138,10 @@ table.data thead th { color: var(--muted); font-weight: 500; position: sticky; t
 .gbtn { display: inline-flex; align-items: center; gap: 8px; padding: 11px 20px; border: 1px solid #dadce0; border-radius: 8px;
   background: #fff; font-weight: 600; color: #3c4043; }
 .gbtn:hover { background: #f8f9fa; }
+.login-req { margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--line); display: grid; gap: 10px; justify-items: center; }
+.login-req p { margin: 0; font-size: 13px; max-width: 340px; text-align: center; }
+.gbtn.alt { background: var(--accent, #0f766e); border-color: transparent; color: #fff; text-decoration: none; cursor: pointer; }
+.gbtn.alt:hover { filter: brightness(1.08); background: var(--accent, #0f766e); }
+.linkbtn { background: none; border: 0; color: var(--muted, #6b7280); font-size: 13px; text-decoration: underline; cursor: pointer; }
+.login-card .foot { margin: 18px 0 0; font-size: 12px; }
+.login-card .foot a { color: var(--muted, #6b7280); }

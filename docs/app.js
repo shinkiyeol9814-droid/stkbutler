@@ -38,13 +38,13 @@
   // 접근 제어 = 시트 공유 목록. 시트에 '뷰어'로 공유된 구글 계정만 읽을 수 있다(구글이 막는다).
   const SCOPE = "https://www.googleapis.com/auth/spreadsheets.readonly openid email profile";
 
-  class AuthError extends Error {}
+  class AuthError extends Error { constructor(m, noAccess = false) { super(m); this.noAccess = noAccess; } }
 
   async function sheets(range) {
     const url = `https://sheets.googleapis.com/v4/spreadsheets/${CFG.SHEET_ID}/values/${encodeURIComponent(range)}?valueRenderOption=UNFORMATTED_VALUE`;
     const r = await fetch(url, { headers: { Authorization: `Bearer ${state.token.access_token}` } });
     if (r.status === 401) throw new AuthError("로그인이 만료되었습니다. 다시 로그인해 주세요.");
-    if (r.status === 403 || r.status === 404) throw new AuthError("이 계정에는 데이터 시트 접근 권한이 없습니다. 관리자에게 시트 공유(뷰어)를 요청하세요.");
+    if (r.status === 403 || r.status === 404) throw new AuthError("이 계정은 아직 접근 권한이 없습니다.", true);
     if (!r.ok) throw new Error(`시트 읽기 실패 (${r.status})`);
     return (await r.json()).values || [];
   }
@@ -97,11 +97,15 @@
     return tokenClient;
   }
 
-  function showLogin(msg) {
+  function showLogin(msg, noAccess = false) {
     $("#app").hidden = true;
     $("#login").hidden = false;
     const e = $("#login-err");
     e.hidden = !msg; e.textContent = msg || "";
+    // 권한 없음: 구글시트 기본 '액세스 요청' 화면으로 보낸다(관리자에게 승인 메일이 간다).
+    $("#login-req").hidden = !noAccess;
+    $("#req-link").href = `https://docs.google.com/spreadsheets/d/${CFG.SHEET_ID}/edit`;
+    $("#switch-btn").onclick = () => { const tc = ensureTokenClient(); if (tc) tc.requestAccessToken({ prompt: "select_account" }); };
     if (!CFG.GOOGLE_CLIENT_ID || !CFG.SHEET_ID) { e.hidden = false; e.textContent = "config.js에 GOOGLE_CLIENT_ID와 SHEET_ID를 넣어 주세요."; return; }
     const box = $("#gsi-btn");
     if (!box.firstChild) {
@@ -115,17 +119,17 @@
   }
 
   function fail(e) {
-    if (e instanceof AuthError) return logout(e.message);
+    if (e instanceof AuthError) return logout(e.message, e.noAccess);
     showLogin(e.message);
   }
 
-  function logout(msg) {
+  function logout(msg, noAccess = false) {
     if (state.token && window.google?.accounts?.oauth2 && !msg) google.accounts.oauth2.revoke(state.token.access_token, () => {});
     sessionStorage.removeItem("stk:token");
     state.token = null;
     state.codeRows = null;
     state.cache.clear();
-    showLogin(msg || "");
+    showLogin(msg || "", noAccess);
   }
 
   async function start() {
@@ -525,7 +529,7 @@
     view.innerHTML = `<div class="loading">불러오는 중…</div>`;
     let co = state.cache.get(code);
     if (!co) {
-      try { co = await api("company", { code }); } catch (e) { if (e instanceof AuthError) return logout(e.message); view.innerHTML = `<div class="loading err">${esc(e.message)}</div>`; return; }
+      try { co = await api("company", { code }); } catch (e) { if (e instanceof AuthError) return logout(e.message, e.noAccess); view.innerHTML = `<div class="loading err">${esc(e.message)}</div>`; return; }
       if (!co) { view.innerHTML = `<div class="loading">아직 수집되지 않은 종목입니다. 다음 새벽 배치 후 다시 확인해 주세요.</div>`; return; }
       state.cache.set(code, co);
     }
