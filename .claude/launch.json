@@ -1,6 +1,29 @@
 {
   "version": "0.0.1",
   "configurations": [
-    { "name": "docs", "runtimeExecutable": "python", "runtimeArgs": ["-m", "http.server", "8000", "--directory", "docs"], "port": 8000 }
+    {
+      "name": "docs",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8000",
+        "--directory",
+        "docs"
+      ],
+      "port": 8000
+    },
+    {
+      "name": "surge",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8011",
+        "--directory",
+        "../kosdaq-surge/docs"
+      ],
+      "port": 8011
+    }
   ]
 }

@@ -228,7 +228,7 @@
 
   // ------------------------------------------------------------------ 차트
   const SER = () => [1, 2, 3, 4, 5, 6, 7, 8].map((i) => css(`--s${i}`));
-  const C = () => ({ s: SER(), up: css("--up"), down: css("--down"), text: css("--text"), text2: css("--text2"), line: css("--line"), muted: css("--muted") });
+  const C = () => ({ s: SER(), up: css("--up"), down: css("--down"), text: css("--text"), text2: css("--text2"), line: css("--line"), muted: css("--muted"), surface: css("--surface"), surface2: css("--surface2") });
 
   function disposeCharts() { state.charts.forEach((c) => c.dispose()); state.charts = []; }
 
@@ -264,9 +264,10 @@
       grid: { left: 8, right: 12, top: 34, bottom: 8, containLabel: true },
       legend: o.series.length > 1 ? { top: 0, left: 0, itemWidth: 10, itemHeight: 10, icon: "roundRect", textStyle: { color: c.text2, fontSize: 12 } } : undefined,
       tooltip: {
-        trigger: "axis", axisPointer: { type: o.series.some((s) => s.type === "line") ? "line" : "shadow" },
+        trigger: "axis",
         valueFormatter: (v) => f(v),
-        textStyle: { fontSize: 12 },
+        backgroundColor: c.surface2, borderColor: c.line, textStyle: { fontSize: 12, color: c.text },
+        axisPointer: { type: o.series.some((s) => s.type === "line") ? "line" : "shadow", shadowStyle: { color: "rgba(128,128,128,.12)" }, lineStyle: { color: c.muted } },
       },
       xAxis: {
         type: "category", data: data.map((r) => r.label), axisTick: { show: false },
@@ -285,7 +286,7 @@
             areaStyle: s.area ? { opacity: 0.12 } : undefined };
         }
         return { ...base, type: "bar", stack: s.stack, barMaxWidth: 18, barGap: "20%",
-          itemStyle: { color, borderRadius: s.stack ? 0 : [3, 3, 0, 0], borderColor: s.stack ? "#fff" : undefined, borderWidth: s.stack ? 1 : 0,
+          itemStyle: { color, borderRadius: s.stack ? 0 : [3, 3, 0, 0], borderColor: s.stack ? c.surface : undefined, borderWidth: s.stack ? 1 : 0,
             decal: s.hatch ? { symbol: "rect", dashArrayX: [1, 0], dashArrayY: [2, 3], rotation: Math.PI / 4, color: "rgba(255,255,255,.55)" } : undefined } };
       }),
       aria: { enabled: true, decal: { show: false } },
@@ -561,10 +562,42 @@
 
   function route() {
     const [, code, tab] = location.hash.split("/");
-    document.querySelectorAll(".nav a").forEach((a) => a.classList.remove("on"));
+    const navKey = code === "watch" || Object.hasOwn(EMBED, code || "") ? code : !code ? "home" : "";
+    document.querySelectorAll(".nav a").forEach((a) => a.classList.toggle("on", a.dataset.nav === navKey));
+    if (Object.hasOwn(EMBED, code || "")) return showEmbed(code, tab);
     if (code === "watch") return showHome(true);
     if (/^[0-9A-Z]{6}$/.test(code || "")) return showCompany(code, TABS.some(([k]) => k === tab) ? tab : "summary");
     showHome(false);
+  }
+
+  // ------------------------------------------------------------------ 수급 · 급증 (kosdaq-surge 화면을 그대로 품는다)
+  // 데이터는 kosdaq-surge 리포의 JSON(같은 github.io 출처)에 그대로 두고, 화면만 iframe으로 붙인다.
+  const SURGE_URL = CFG.SURGE_URL || "https://shinkiyeol9814-droid.github.io/kosdaq-surge/";
+  const EMBED = { surge: "", flow: "flow", inst: "inst" };
+  function embedSrc(kind, sub) {
+    const theme = document.documentElement.dataset.theme === "light" ? "light" : "dark";
+    const hash = EMBED[kind] ? EMBED[kind] + (sub ? "/" + sub : "") : (sub || "");
+    return `${SURGE_URL}?embed=1&theme=${theme}${hash ? "#" + hash : ""}`;
+  }
+  function showEmbed(kind, sub) {
+    disposeCharts();
+    $("#updated").textContent = "";
+    const cur = $("#embed");
+    // 같은 iframe이면 주소의 # 부분만 바꿔 다시 불러오지 않는다
+    if (cur && cur.dataset.theme === (document.documentElement.dataset.theme || "dark")) {
+      cur.contentWindow.location.replace(embedSrc(kind, sub));
+      return;
+    }
+    $("#view").innerHTML = `<div class="embed-wrap"><iframe id="embed" title="거래대금 급증·수급" src="${esc(embedSrc(kind, sub))}"
+      data-theme="${document.documentElement.dataset.theme || "dark"}"></iframe></div>`;
+  }
+
+  // ------------------------------------------------------------------ 테마 (기본 다크)
+  function setTheme(t) {
+    if (t === "light") document.documentElement.dataset.theme = "light";
+    else delete document.documentElement.dataset.theme;
+    localStorage.setItem("stk:theme", t);
+    $("#theme-btn").textContent = t === "light" ? "다크 모드로" : "라이트 모드로";
   }
 
   // ------------------------------------------------------------------ 최근 본 종목 / 칩
@@ -644,12 +677,22 @@
       return renderRecent();
     }
     if (e.target.id === "logout") logout();
+    if (e.target.id === "theme-btn") {
+      setTheme(document.documentElement.dataset.theme === "light" ? "dark" : "light");
+      if (!$("#app").hidden) route();          // 차트 색을 새 테마로 다시 그린다
+    }
+  });
+  document.querySelectorAll(".navgrp").forEach((d) => {
+    const k = "grp:" + d.dataset.grp;
+    if (LS.get(k, true) === false) d.open = false;
+    d.addEventListener("toggle", () => LS.set(k, d.open));
   });
   window.addEventListener("hashchange", route);
   window.addEventListener("resize", () => state.charts.forEach((c) => c.resize()));
 
   // ------------------------------------------------------------------ 시작
   document.addEventListener("DOMContentLoaded", () => {
+    setTheme(document.documentElement.dataset.theme === "light" ? "light" : "dark");
     setupSearch();
     renderRecent();
     if (CFG.API_URL === "local" || state.token) start().catch(fail);

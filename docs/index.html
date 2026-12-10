@@ -8,6 +8,7 @@
   <link rel="preconnect" href="https://cdn.jsdelivr.net">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable.min.css">
   <link rel="stylesheet" href="style.css">
+  <script>/* 테마: 기본 다크, 사용자가 고르면 기억 */ if (localStorage.getItem("stk:theme") === "light") document.documentElement.dataset.theme = "light";</script>
   <script src="config.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js" defer></script>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
@@ -34,14 +35,27 @@
   <div id="app" class="app" hidden>
     <aside class="side">
       <a class="brand" href="#/"><span class="logo">S</span>StkButler</a>
-      <nav class="nav">
-        <a href="#/" data-nav="home">홈</a>
-        <a href="#/watch" data-nav="watch">관심기업</a>
-      </nav>
-      <div class="side-sec">최근 본 종목</div>
-      <ul id="recent" class="recent"></ul>
+      <details class="navgrp" open data-grp="co">
+        <summary>기업 분석</summary>
+        <nav class="nav">
+          <a href="#/" data-nav="home">홈</a>
+          <a href="#/watch" data-nav="watch">관심기업</a>
+        </nav>
+        <div class="side-sec">최근 본 종목</div>
+        <ul id="recent" class="recent"></ul>
+      </details>
+      <details class="navgrp" open data-grp="flow">
+        <summary>수급 · 급증</summary>
+        <nav class="nav">
+          <a href="#/surge" data-nav="surge">거래대금 급증</a>
+          <a href="#/flow" data-nav="flow">투신 수급</a>
+          <a href="#/inst" data-nav="inst">종합 수급</a>
+        </nav>
+      </details>
+      <div style="flex:1"></div>
       <div class="side-foot">
         <div id="who" class="muted small"></div>
+        <button id="theme-btn" class="link small" type="button"></button>
         <button id="logout" class="link small">로그아웃</button>
       </div>
     </aside>

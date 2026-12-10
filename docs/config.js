@@ -11,4 +11,5 @@ window.STK_CONFIG = {
 // (python tools/export_local.py 로 local_db → docs/local 생성. docs/local은 커밋하지 않는다)
 if (location.search.includes("local") && /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) {
   window.STK_CONFIG.API_URL = "local";
+  if (location.search.includes("surge=local")) window.STK_CONFIG.SURGE_URL = "http://localhost:8011/";   // kosdaq-surge/docs를 8011에 띄운 경우
 }
