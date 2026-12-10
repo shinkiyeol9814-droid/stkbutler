@@ -734,6 +734,8 @@
       LS.set("recent", LS.get("recent", []).filter((x) => x.code !== un.dataset.unrecent));
       return renderRecent();
     }
+    if (e.target.closest("#menu-btn")) return $("#app").classList.toggle("menu-open");
+    if (e.target.id === "scrim") return $("#app").classList.remove("menu-open");
     if (e.target.id === "logout") logout();
     if (e.target.id === "ver-btn") showChangelog();
     if (e.target.id === "theme-btn") {
@@ -746,7 +748,8 @@
     if (LS.get(k, true) === false) d.open = false;
     d.addEventListener("toggle", () => LS.set(k, d.open));
   });
-  window.addEventListener("hashchange", route);
+  window.addEventListener("hashchange", () => { $("#app").classList.remove("menu-open"); route(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("#app").classList.remove("menu-open"); });
   window.addEventListener("resize", () => state.charts.forEach((c) => c.resize()));
 
   // ------------------------------------------------------------------ 시작

@@ -30,6 +30,16 @@ from butler.store import Meta, open_store
 KST = timezone(timedelta(hours=9))
 FIRST_YEAR = 2015
 DART_BUDGET = int(os.environ.get("DART_BUDGET", "15000"))   # 하루 20,000회 중 이 배치가 쓸 몫
+# 배치 시작부터 이 시간(분)이 지나면 DART 단계는 멈추고 다음 단계로 넘어간다.
+# GitHub 잡 제한(5시간)에 걸려 통째로 취소되면 받은 것도 못 남기고 인사이트·build도 못 돈다.
+DART_MINUTES = float(os.environ.get("DART_MINUTES", "210"))
+FLUSH_CALLS = 500       # DART를 이만큼 부를 때마다 받은 행과 진행 상태를 저장한다
+T0 = time.time()
+
+
+def dart_stop():
+    """오늘 DART 몫(호출 수·시간)을 다 썼는가."""
+    return dart.CALLS >= DART_BUDGET or time.time() - T0 > DART_MINUTES * 60
 
 
 def today():
@@ -174,25 +184,31 @@ def step_dart_q(st, meta, codes):
                 continue
             missing = [u["corp_code"] for u in uni if (u["code"], str(year), str(q)) not in have]
             rows = []
-            for i in range(0, len(missing), 100):
-                if dart.CALLS >= DART_BUDGET:
-                    break
-                try:
+            cut = False
+            try:
+                for i in range(0, len(missing), 100):
+                    if dart_stop():
+                        cut = True
+                        break
                     res = dart.multi_main(missing[i:i + 100], year, q)
-                except dart.RateLimited:
-                    print("dart_q: 호출 한도 도달")
-                    meta.set("dart_q_done", sorted(done))
-                    st.append("dart_q", rows)
-                    return
-                for cc, d in res.items():
-                    rows.append({"code": by_cc[cc], "year": year, "q": q, **d})
-                time.sleep(0.2)
-            st.append("dart_q", rows)
-            added += len(rows)
-            # 기한 + 60일이 지난 분기는 늦게 낸 회사까지 받았다고 보고 다음부터 건너뛴다
-            if t > dl + timedelta(days=60) and not codes:
+                    for cc, d in res.items():
+                        rows.append({"code": by_cc[cc], "year": year, "q": q, **d})
+                    time.sleep(0.2)
+            except dart.RateLimited:
+                print("dart_q: 호출 한도 도달")
+                cut = True
+            finally:
+                st.append("dart_q", rows)
+                added += len(rows)
+            # 기한 + 60일이 지난 분기는 늦게 낸 회사까지 받았다고 보고 다음부터 건너뛴다 (끝까지 받았을 때만)
+            if not cut and t > dl + timedelta(days=60) and not codes:
                 done.add(key)
-    meta.set("dart_q_done", sorted(done))
+            meta.set("dart_q_done", sorted(done))
+            meta.save()
+            if cut:
+                print(f"dart_q: 오늘 몫을 다 써서 {key}에서 멈춤 — 내일 이어서")
+                print(f"dart_q: +{added}행 (DART {dart.CALLS}회)")
+                return
     print(f"dart_q: +{added}행 (DART {dart.CALLS}회)")
 
 
@@ -214,12 +230,30 @@ def step_dart_full(st, meta, codes):
     fy = _latest_fy()
     anchors = [y for y in range(fy, FIRST_YEAR, -3)]
     y_rows, d_rows = [], []
+    n_y = n_d = 0
+    mark = dart.CALLS
+
+    def flush():                     # 받은 만큼 시트에 남긴다 — 중간에 끊겨도 다음 실행이 이어 받는다
+        nonlocal n_y, n_d, mark
+        st.append("dart_y", y_rows)
+        st.append("dividend", d_rows)
+        if dart.CALLS > mark:
+            st.replace("company_info", list(info.values()))
+        meta.set("dart_full_empty", sorted(empty))
+        meta.save()
+        n_y, n_d = n_y + len(y_rows), n_d + len(d_rows)
+        y_rows.clear()
+        d_rows.clear()
+        mark = dart.CALLS
+
     try:
         for u in uni:
             c, cc = u["code"], u["corp_code"]
-            if dart.CALLS >= DART_BUDGET:
+            if dart_stop():
                 print("dart_full: 오늘 몫을 다 써서 멈춤 — 내일 이어서")
                 break
+            if dart.CALLS - mark >= FLUSH_CALLS:
+                flush()
             for y in anchors:
                 if (c, str(y)) not in have_y and f"{c}:{y}:f" not in empty:
                     res = dart.full_annual(cc, y)
@@ -244,11 +278,10 @@ def step_dart_full(st, meta, codes):
                 rec["updated"] = now_str()
     except dart.RateLimited:
         print("dart_full: DART 하루 한도 도달 — 내일 이어서")
-    st.append("dart_y", y_rows)
-    st.append("dividend", d_rows)
-    st.replace("company_info", list(info.values()))
-    meta.set("dart_full_empty", sorted(empty))
-    print(f"dart_full: 재무 +{len(y_rows)} 배당 +{len(d_rows)} (DART 누적 {dart.CALLS}회)")
+    finally:
+        mark = -1                    # 마지막엔 company_info도 꼭 쓴다
+        flush()
+    print(f"dart_full: 재무 +{n_y} 배당 +{n_d} (DART 누적 {dart.CALLS}회)")
 
 
 # ---------------------------------------------------------------- 6. dart_emp
@@ -262,11 +295,25 @@ def step_dart_emp(st, meta, codes):
     empty = set(meta.get("dart_emp_empty", []))
     fy = _latest_fy()
     rows = []
+    n = 0
+    mark = dart.CALLS
+
+    def flush():
+        nonlocal n, mark
+        st.append("employee", rows)
+        meta.set("dart_emp_empty", sorted(empty))
+        meta.save()
+        n += len(rows)
+        rows.clear()
+        mark = dart.CALLS
+
     try:
         for u in uni:
-            if dart.CALLS >= DART_BUDGET:
+            if dart_stop():
                 print("dart_emp: 오늘 몫을 다 써서 멈춤 — 내일 이어서")
                 break
+            if dart.CALLS - mark >= FLUSH_CALLS:
+                flush()
             for y in (fy, fy - 1):
                 k = f"{u['code']}:{y}"
                 if (u["code"], str(y)) in have or k in empty:
@@ -279,9 +326,9 @@ def step_dart_emp(st, meta, codes):
                 rows.append({"code": u["code"], "year": y, **d})
     except dart.RateLimited:
         print("dart_emp: DART 하루 한도 도달 — 내일 이어서")
-    st.append("employee", rows)
-    meta.set("dart_emp_empty", sorted(empty))
-    print(f"dart_emp: +{len(rows)}행 (DART 누적 {dart.CALLS}회)")
+    finally:
+        flush()
+    print(f"dart_emp: +{n}행 (DART 누적 {dart.CALLS}회)")
 
 
 # ---------------------------------------------------------------- 7. 인사이트 (낮에도 몇 번 돈다: insight.yml)
@@ -395,7 +442,8 @@ def main():
                 STEPS[s](st, meta, codes)
         except Exception as e:              # 한 단계가 실패해도 다음 단계(특히 build)는 돈다
             print(f"!! {s} 실패: {e!r}")
-        print(f"   {time.time() - t:.0f}초")
+        print(f"   {time.time() - t:.0f}초", flush=True)
+        meta.save()                         # 단계마다 진행 상태를 남긴다 (잡이 도중에 끊겨도)
     meta.set("last_run", now_str())
     meta.save()
 
