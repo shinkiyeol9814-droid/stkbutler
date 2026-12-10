@@ -1,9 +1,11 @@
 {
- "last_run": "2026-12-10 14:30 KST",
+ "last_run": "2026-12-10 14:41 KST",
  "summary": [
-  "universe: 3종목",
-  "snapshot: 네이버 3종목 1초",
-  "prices: +429행",
-  "build: 3종목"
+  "universe: 2772종목",
+  "snapshot: 네이버 2772종목 149초",
+  "prices: +312007행",
+  "dart_q: DART_API_KEY 없음 — 건너뜀",
+  "dart_full: DART_API_KEY 없음 — 건너뜀",
+  "build: 2772종목"
  ]
 }
