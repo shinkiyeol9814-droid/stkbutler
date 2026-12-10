@@ -1,0 +1,36 @@
+name: Insight refresh
+
+# 평일 낮에 인사이트(공시·뉴스·리포트·업종·시장지표)만 다시 받는다. DART 호출은 수십 회 수준.
+# KST 08:30 · 12:30 · 16:30 · 19:30 (UTC로 적는다). 재무·스크리너·투자신호는 새벽 배치(nightly.yml)가 만든다.
+on:
+  schedule:
+    - cron: "30 23 * * 0-4"
+    - cron: "30 3,7,10 * * 1-5"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sheet-writer
+  cancel-in-progress: false
+
+jobs:
+  insight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Insight
+        env:
+          STORE: sheets
+          GCP_SA_JSON: ${{ secrets.GCP_SA_JSON }}
+          SHEET_ID: ${{ secrets.SHEET_ID }}
+          DART_API_KEY: ${{ secrets.DART_API_KEY }}
+          PYTHONUNBUFFERED: "1"
+        run: python batch.py --steps disclosure,news,research,sector,market

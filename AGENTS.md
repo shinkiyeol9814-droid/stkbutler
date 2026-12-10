@@ -11,3 +11,7 @@ AI 코딩 에이전트용 메모. 설정·구조는 README.md 참고.
 - 분기 손익은 보고서 값 그대로(1~3분기 = 3개월), 4분기 = 연간 − 3분기 누적(butler/build.py).
 - 12월 결산이 아닌 회사는 분기 라벨이 실제 회계 분기와 어긋난다(알려진 한계).
 - 자매 프로젝트: `kosdaq-surge`(같은 계정, 공개). 나중에 합칠 수 있게 Python 3.12·requests 기반, GitHub Actions + Pages 구조를 맞췄다.
+- 화면 구성: app.js(라우터·기업 화면) + screener.js·insight.js(`window.STK_PAGES`에 등록). 스크리너 지표 키는 butler/screen.py COLS와 screener.js의 M이 같아야 한다.
+- 수급·급증 메뉴는 kosdaq-surge 페이지를 iframe(`?embed=1&theme=dark|light`)으로 띄운다. 그 데이터를 시트로 옮기지 않는다.
+- 투자신호는 숫자로 확인되는 사실만(butler/signals.py). 전망·권유 문구를 넣지 않는다.
+- 새벽 배치(nightly.yml)와 낮 인사이트(insight.yml)는 concurrency 그룹 `sheet-writer`로 한 번에 하나만 시트를 쓴다.

@@ -12,7 +12,8 @@
   dart_q    : 분기 주요계정(100개사 단위) — 이미 있는 (종목, 분기)는 다시 받지 않는다
   dart_full : 사업보고서 전체 재무제표·배당·기업개요 — 하루 호출 한도 안에서 시총 큰 종목부터 백필
   dart_emp  : 직원·임원 현황(최근 두 해) — 남은 호출 몫으로
-  build     : 화면용 JSON 묶음(company 탭) + 스크리너 지표 표(screen 탭)
+  disclosure, research, news, sector, market : 인사이트(공시·리포트·뉴스·업종·시장지표)
+  build     : 화면용 JSON 묶음(company 탭) + 스크리너 지표(screen) + 투자신호(signal)
 
 과거 데이터는 바뀌지 않는다고 보고 '없는 것만' 받는다. 그래서 첫 백필 뒤로는 빠르다.
 """
@@ -22,7 +23,7 @@ import os
 import time
 from datetime import date, datetime, timedelta, timezone
 
-from butler import dart, naver
+from butler import dart, insight, naver
 from butler.build import build_all
 from butler.store import Meta, open_store
 
@@ -283,10 +284,93 @@ def step_dart_emp(st, meta, codes):
     print(f"dart_emp: +{len(rows)}행 (DART 누적 {dart.CALLS}회)")
 
 
+# ---------------------------------------------------------------- 7. 인사이트 (낮에도 몇 번 돈다: insight.yml)
+def _merge(old, new, key, keep):
+    d = {key(r): r for r in old}
+    d.update({key(r): r for r in new})
+    return [r for r in d.values() if keep(r)]
+
+
+def step_disclosure(st, meta, codes):
+    if not has_dart():
+        print("disclosure: DART_API_KEY 없음 — 건너뜀")
+        return
+    old = st.read("disclosure")
+    t = today()
+    last = max((r["date"] for r in old), default="")
+    since = datetime.strptime(str(last), "%Y%m%d").date() - timedelta(days=1) if last else t - timedelta(days=30)
+    new = insight.disclosures(dart, since, t)
+    cut = (t - timedelta(days=30)).strftime("%Y%m%d")
+    rows = _merge(old, new, lambda r: str(r["rcept_no"]), lambda r: str(r["date"]) >= cut)
+    rows.sort(key=lambda r: str(r["rcept_no"]), reverse=True)
+    st.replace("disclosure", rows)
+    print(f"disclosure: 새로 {len(new)}건, 보관 {len(rows)}건")
+
+
+def step_research(st, meta, codes):
+    old = st.read("research")
+    pages = 3 if old else 12
+    new = insight.research("company", pages) + insight.research("industry", pages)
+    cut = (today() - timedelta(days=90)).isoformat()
+    rows = _merge(old, new, lambda r: f"{r['kind']}{r['id']}", lambda r: str(r["date"]) >= cut)
+    rows.sort(key=lambda r: (str(r["date"]), int(r["id"] or 0)), reverse=True)
+    st.replace("research", rows)
+    print(f"research: 보관 {len(rows)}건")
+
+
+def step_news(st, meta, codes):
+    new = insight.news(4)
+    cut = (datetime.now(KST) - timedelta(days=3)).strftime("%Y-%m-%d")
+    rows = _merge(st.read("news"), new, lambda r: f"{r['oid']}{r['aid']}", lambda r: str(r["dt"]) >= cut)
+    rows.sort(key=lambda r: str(r["dt"]), reverse=True)
+    st.replace("news", rows)
+    print(f"news: 보관 {len(rows)}건")
+
+
+def step_sector(st, meta, codes):
+    srows, irows = insight.sectors()
+    snap = {r["code"]: r for r in st.read("snapshot")}
+    srows = insight.sector_returns(srows, irows, snap, st.read("price_m"))
+    st.replace("sector", srows)
+    st.replace("industry", irows)
+    print(f"sector: 업종 {len(srows)}, 종목 {len(irows)}")
+
+
+def step_market(st, meta, codes):
+    old = {str(r["date"]): r for r in st.read("market")}
+    start = "20150101" if not old else (today() - timedelta(days=40)).strftime("%Y%m%d")
+    kospi, kosdaq = insight.index_daily("KOSPI", start), insight.index_daily("KOSDAQ", start)
+    fx = insight.usdkrw_daily(45 if not old else 1)
+    for d, v in kospi.items():
+        r = old.setdefault(d, {"date": d})
+        r["kospi"], r["kosdaq"] = v, kosdaq.get(d)
+        if fx.get(d):
+            r["usdkrw"] = fx[d]
+    snap = st.read("snapshot")
+    day = max((str(r.get("updated", ""))[:10] for r in snap), default="").replace("-", "")
+    if day in old:                                    # 시장 폭은 그날 스냅샷으로만 만들 수 있다(쌓아 간다)
+        old[day]["breadth"], old[day]["hl"] = insight.breadth_today(snap)
+    bd, fv = insight.foreign_today()
+    if bd in old and fv is not None:
+        old[bd]["foreign"] = fv
+    rows = [old[d] for d in sorted(old)]
+    num = lambda v: None if v in (None, "") else float(v)
+    for r in rows:
+        for k in ("kospi", "kosdaq", "usdkrw", "breadth", "hl", "foreign"):
+            r[k] = num(r.get(k))
+    rows = insight.fear_greed(rows)
+    st.replace("market", rows)
+    st.replace("econ", insight.econ())
+    last = rows[-1] if rows else {}
+    print(f"market: {len(rows)}일, 최근 {last.get('date')} 시장심리 {last.get('fg')}")
+
+
 # ---------------------------------------------------------------- main
 STEPS = {
     "universe": step_universe, "snapshot": step_snapshot, "prices": step_prices,
     "dart_q": step_dart_q, "dart_full": step_dart_full, "dart_emp": step_dart_emp,
+    "disclosure": step_disclosure, "research": step_research, "news": step_news,
+    "sector": step_sector, "market": step_market,
 }
 
 

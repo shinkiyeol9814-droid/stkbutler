@@ -28,6 +28,7 @@
 
   const M = [
     // 기본정보
+    ["sector", "기본정보", "분류", "업종(네이버)", "cat", []],
     ["mktcap", "기본정보", "규모", "시가총액", "eok", P.cap],
     // 사업정보 (DART 직원 현황)
     ["emp", "사업정보", "직원수", "전체 직원수", "cnt", P.emp],
@@ -132,6 +133,7 @@
     };
     const cond = (f) => {
       const m = BY[f.k];
+      if (f.in) return f.in.length <= 2 ? f.in.join(", ") : `${f.in[0]} 외 ${f.in.length - 1}개`;
       const u = (v) => F(m, v);
       if (f.min != null && f.max != null) return `${u(f.min)} ~ ${u(f.max)}`;
       if (f.min != null) return `${u(f.min)} 이상`;
@@ -186,6 +188,7 @@
       let out = rows.filter((r) => (!st.market || r.market === st.market) && fs.every((f) => {
         const v = r[f.k];
         if (v == null || v === "") return false;
+        if (f.in) return f.in.includes(v);
         return (f.min == null || v >= f.min) && (f.max == null || v <= f.max);
       }));
       const { k, d } = st.sort;
@@ -207,6 +210,7 @@
       $("#scr-n").textContent = `${fmt.n(out.length)}개 기업`;
       $("#scr-note").textContent = st.filters.length ? " · 값이 없는 종목은 조건에서 빠집니다" : "";
       const cols = [...new Set([...st.filters.map((f) => f.k).filter((k) => k !== "mktcap"), ...st.cols])].filter((k) => BY[k]);
+      const cell = (k, r) => (BY[k].unit === "cat" ? esc(r[k] || "-") : F(BY[k], r[k]));
       const th = (k, label, cls = "") => `<th data-sort="${k}" class="${cls} ${st.sort.k === k ? "on" : ""}">${esc(label)}${st.sort.k === k ? (st.sort.d < 0 ? " ▼" : " ▲") : ""}</th>`;
       $("#scr-th").innerHTML = `<tr><th class="idx">#</th>${th("name", "기업명", "l")}${th("price", "현재가")}${th("chg", "등락")}${th("mktcap", "시가총액")}
         ${cols.map((k) => th(k, BY[k].name)).join("")}</tr>`;
@@ -216,7 +220,7 @@
         <td>${fmt.n(r.price)}</td>
         <td class="${r.chg > 0 ? "up" : r.chg < 0 ? "down" : ""}">${r.chg == null ? "-" : (r.chg > 0 ? "+" : "") + fmt.n(r.chg, 2) + "%"}</td>
         <td>${fmt.eok(r.mktcap)}</td>
-        ${cols.map((k) => `<td>${F(BY[k], r[k])}</td>`).join("")}</tr>`).join("") ||
+        ${cols.map((k) => `<td>${cell(k, r)}</td>`).join("")}</tr>`).join("") ||
         `<tr><td colspan="${5 + cols.length}" class="empty-row">조건에 맞는 기업이 없습니다.</td></tr>`;
       $("#scr-more").hidden = out.length <= st.shown;
       save();
@@ -239,7 +243,12 @@
             <div class="pcats">${CATS.map((c) => `<button data-cat="${c}" class="${!q && c === cat ? "on" : ""}">${c}</button>`).join("")}</div>
             <div class="plist">${groups.map((g) => `<div class="pgrp">${esc(g)}</div>${list.filter((x) => x.grp === g).map((x) =>
               `<button data-pick="${x.k}" class="${x.k === sel ? "on" : ""}">${esc(x.name)}${st.filters.some((f) => f.k === x.k) ? ' <span class="dot"></span>' : ""}</button>`).join("")}`).join("")}</div>
-            <div class="pcond">${m ? `
+            <div class="pcond">${m && m.unit === "cat" ? `
+              <div class="pc-title">${esc(m.name)}</div>
+              <div class="catpick">${[...new Set(rows.map((r) => r[m.k]).filter(Boolean))].sort().map((v) =>
+                `<label><input type="checkbox" value="${esc(v)}" ${(cur.in || []).includes(v) ? "checked" : ""}> ${esc(v)}</label>`).join("")}</div>
+              <div class="pc-act"><button class="btn" data-apply>적용</button>
+                ${st.filters.some((f) => f.k === sel) ? `<button class="btn ghost" data-remove>필터 빼기</button>` : ""}</div>` : m ? `
               <div class="pc-title">${esc(m.name)}</div>
               <div class="presets">${m.presets.map(([l, a, b], i) => `<button data-pre="${i}" class="${cur.min === (a ?? undefined) && cur.max === (b ?? undefined) ? "on" : ""}">${esc(l)}</button>`).join("")}</div>
               <div class="range"><input id="p-min" type="number" step="any" placeholder="최소" value="${cur.min ?? ""}"> ~
@@ -268,6 +277,12 @@
           p.querySelector("#p-min").value = a ?? ""; p.querySelector("#p-max").value = b ?? "";
           p.querySelectorAll("[data-pre]").forEach((x) => x.classList.toggle("on", x === t));
           return;
+        }
+        if (t.dataset.apply != null && BY[sel].unit === "cat") {
+          const vals = [...p.querySelectorAll(".catpick input:checked")].map((i) => i.value);
+          st.filters = st.filters.filter((x) => x.k !== sel);
+          if (vals.length) st.filters.unshift({ k: sel, in: vals });
+          st.shown = 100; render(); p.hidden = true; return;
         }
         if (t.dataset.apply != null) {
           const num = (s) => (s.value === "" ? undefined : Number(s.value));

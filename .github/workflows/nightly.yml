@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       steps:
-        description: "단계 (all 또는 universe,snapshot,prices,dart_q,dart_full,build)"
+        description: "단계 (all 또는 universe,snapshot,prices,dart_q,dart_full,dart_emp,disclosure,research,news,sector,market,build)"
         default: all
       codes:
         description: "일부 종목만 (예: 005930,000660) — 비우면 전 종목"
@@ -19,7 +19,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: nightly
+  group: sheet-writer      # insight.yml과 같은 시트를 쓰므로 한 번에 하나만
   cancel-in-progress: false
 
 jobs:

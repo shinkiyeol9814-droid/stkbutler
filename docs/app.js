@@ -76,6 +76,16 @@
       }
       return state.screen;
     }
+    if (action === "insight") {            // 인사이트 탭 — 10분 동안 다시 읽지 않는다
+      const c = (state.insight ||= {})[params.tab];
+      if (c && Date.now() - c.t < 600000) return c.rows;
+      const [h, ...rows] = await sheets(`${params.tab}!A:Z`);
+      const keep = new Set(["code", "rcept_no", "date", "aid", "oid", "id"]);
+      const out = (rows || []).map((r) => Object.fromEntries((h || []).map((k, i) => [k, r[i] === "" || r[i] == null ? null : keep.has(k) ? String(r[i]) : r[i]])))
+        .map((r) => (r.code && /^\d{1,6}$/.test(r.code) ? { ...r, code: pad(r.code) } : r));
+      state.insight[params.tab] = { t: Date.now(), rows: out };
+      return out;
+    }
     if (action === "company") {
       if (!state.codeRows) {
         const col = await sheets("company!A:A");
@@ -137,6 +147,7 @@
     state.token = null;
     state.codeRows = null;
     state.screen = null;
+    state.insight = null;
     state.cache.clear();
     showLogin(msg || "", noAccess);
   }
@@ -571,7 +582,8 @@
 
   function route() {
     const [, code, tab] = location.hash.split("/");
-    const navKey = code === "watch" || Object.hasOwn(EMBED, code || "") || window.STK_PAGES?.[code] ? code : !code ? "home" : "";
+    const navKey = code === "insight" ? `insight/${tab || "feed"}`
+      : code === "watch" || Object.hasOwn(EMBED, code || "") || window.STK_PAGES?.[code] ? code : !code ? "home" : "";
     document.querySelectorAll(".nav a").forEach((a) => a.classList.toggle("on", a.dataset.nav === navKey));
     if (Object.hasOwn(EMBED, code || "")) return showEmbed(code, tab);
     if (window.STK_PAGES?.[code]) return showPage(code, tab);

@@ -9,6 +9,7 @@ from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 
 from butler import screen
+from butler.signals import signals
 
 KST = timezone(timedelta(hours=9))
 EOK = 1e8
@@ -134,14 +135,19 @@ def build_all(st, codes=None):
     fin, dq, dy, dv, px, ch, emp = (group(st.read(t)) for t in
                                     ("naver_fin", "dart_q", "dart_y", "dividend", "price_m", "consensus_hist",
                                      "employee"))
+    sector = {r["code"]: r["sector"] for r in st.read("industry")}
     targets = [c for c in uni if not codes or c in codes]
-    rows, srows = [], []
+    rows, srows, sig = [], [], []
+    today = datetime.now(KST).strftime("%Y-%m-%d")
     for c in targets:
         obj, js = build_one(c, uni[c], snap.get(c, {}), info.get(c, {}), fin.get(c, []), dq.get(c, []),
                             dy.get(c, []), dv.get(c, []), px.get(c, []), ch.get(c, []))
         rows.append({"code": c, "updated": datetime.now(KST).strftime("%Y-%m-%d"), "json": js})
         try:
-            srows.append(screen.row(obj, [{k: f(v) if k != "code" else v for k, v in r.items()} for r in emp.get(c, [])]))
+            sr = screen.row(obj, [{k: f(v) if k != "code" else v for k, v in r.items()} for r in emp.get(c, [])])
+            sr["sector"] = sector.get(c)
+            srows.append(sr)
+            sig += [{"date": today, "code": c, "name": obj.get("name"), **x} for x in signals(obj, sr)]
         except Exception as e:                           # 지표 한 종목이 깨져도 나머지는 만든다
             print(f"screen {c}: {e!r}")
     if codes:                                            # 일부 종목만 다시 만들 땐 나머지는 그대로 둔다
@@ -149,4 +155,6 @@ def build_all(st, codes=None):
         srows = [r for r in st.read("screen") if r["code"] not in codes] + srows
     st.replace("company", rows)
     st.replace("screen", srows)
+    if not codes:
+        st.replace("signal", sig)
     return len(targets)

@@ -16,13 +16,21 @@ for r in csv.DictReader((src / "company.csv").open(encoding="utf-8")):
     (dst / f"{r['code']}.json").write_text(r["json"], encoding="utf-8")
     n += 1
 scr = src / "screen.csv"
+def num(v):
+    try:
+        return float(v)
+    except ValueError:
+        return v or None
+
+
 if scr.exists():                                   # 스크리너: 숫자로 바꿔 [{...}] 로
-    def num(v):
-        try:
-            return float(v)
-        except ValueError:
-            return v or None
     rows = [{k: (v if k in ("code", "name", "market") else num(v)) for k, v in r.items()}
             for r in csv.DictReader(scr.open(encoding="utf-8"))]
     json.dump(rows, (dst / "screen.json").open("w", encoding="utf-8"), ensure_ascii=False)
+for tab in ("disclosure", "research", "news", "sector", "industry", "market", "econ", "signal"):
+    f = src / f"{tab}.csv"
+    if f.exists():
+        rows = list(csv.DictReader(f.open(encoding="utf-8")))
+        json.dump([{k: (num(v) if k not in ("code", "rcept_no", "date", "name", "title", "aid", "oid") else v) for k, v in r.items()}
+                   for r in rows], (dst / f"insight_{tab}.json").open("w", encoding="utf-8"), ensure_ascii=False)
 print(f"docs/local: universe {len(uni)}, company {n}")

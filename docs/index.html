@@ -13,6 +13,7 @@
   <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js" defer></script>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <script src="screener.js" defer></script>
+  <script src="insight.js" defer></script>
   <script src="app.js" defer></script>
 </head>
 <body>
@@ -45,6 +46,19 @@
         </nav>
         <div class="side-sec">최근 본 종목</div>
         <ul id="recent" class="recent"></ul>
+      </details>
+      <details class="navgrp" open data-grp="ins">
+        <summary>인사이트</summary>
+        <nav class="nav">
+          <a href="#/insight/feed" data-nav="insight/feed">피드</a>
+          <a href="#/insight/disclosure" data-nav="insight/disclosure">공시·IR</a>
+          <a href="#/insight/research" data-nav="insight/research">리포트</a>
+          <a href="#/insight/news" data-nav="insight/news">뉴스</a>
+          <a href="#/insight/signal" data-nav="insight/signal">투자신호</a>
+          <a href="#/insight/sector" data-nav="insight/sector">업종</a>
+          <a href="#/insight/market" data-nav="insight/market">시장</a>
+          <a href="#/insight/memo" data-nav="insight/memo">메모</a>
+        </nav>
       </details>
       <details class="navgrp" open data-grp="flow">
         <summary>수급 · 급증</summary>

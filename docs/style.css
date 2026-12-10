@@ -242,3 +242,55 @@ table.data thead th { color: var(--muted); font-weight: 500; position: sticky; t
 .colpick { overflow: auto; padding: 8px 16px 16px; display: grid; gap: 2px; }
 .colpick label { display: flex; gap: 8px; align-items: center; padding: 4px 0; font-size: 13px; }
 @media (max-width: 860px) { .panel-body { grid-template-columns: 1fr; } .pcats { flex-direction: row; flex-wrap: wrap; } }
+
+/* 인사이트 */
+.ins { padding: 20px 24px 40px; }
+.ins-head { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 14px; }
+.ins-head h2 { margin: 0; font-size: 20px; }
+.ins-tabs { padding: 0; }
+.ins-note { margin: 0 0 12px; }
+.ins-ctrl { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.psearch.inline { margin: 0; width: 240px; }
+.chips2 { display: flex; flex-wrap: wrap; gap: 6px; }
+.chips2 button { border: 1px solid var(--line); background: var(--surface); color: var(--text2); border-radius: 999px; padding: 5px 12px; font-size: 13px; }
+.chips2 button.on { background: var(--accent-soft); color: var(--accent); border-color: transparent; font-weight: 600; }
+.chk { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; color: var(--text2); }
+.ins-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 14px; }
+.ins-grid2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+@media (max-width: 1100px) { .ins-grid2 { grid-template-columns: 1fr; } }
+.ins-card { max-height: 640px; overflow: auto; }
+.feed { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 2px; }
+.feed li { padding: 8px 2px; border-bottom: 1px solid var(--line); font-size: 13px; line-height: 1.5; }
+.feed li:last-child { border-bottom: 0; }
+.badge { display: inline-block; font-size: 11px; padding: 2px 7px; border-radius: 6px; background: var(--surface2); color: var(--text2); margin-right: 6px; white-space: nowrap; }
+.badge.warn { background: rgba(239, 83, 80, .16); color: var(--up); }
+a.co { color: var(--accent); font-weight: 600; margin-right: 4px; }
+.scr-t a { color: var(--text); }
+.scr-t a:hover, .feed a:hover { text-decoration: underline; }
+.news { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 12px; }
+.news-i { display: grid; gap: 6px; padding: 14px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+.news-i:hover { border-color: var(--muted); }
+.news-i p { margin: 0; color: var(--text2); font-size: 13px; line-height: 1.55; }
+.sig-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
+.sig { display: grid; gap: 4px; padding: 12px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+.sig:hover { border-color: var(--accent); }
+.sig .badge { justify-self: start; background: var(--accent-soft); color: var(--accent); }
+.fg-now { display: grid; justify-items: center; gap: 4px; margin: 10px 0 16px; }
+.fg-val { font-size: 44px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.fg-lab { color: var(--text2); font-weight: 600; }
+.fg-bar { position: relative; width: 100%; height: 8px; border-radius: 4px; margin-top: 8px;
+  background: linear-gradient(90deg, var(--down), var(--line) 50%, var(--up)); }
+.fg-bar span { position: absolute; top: -4px; width: 4px; height: 16px; border-radius: 2px; background: var(--text); transform: translateX(-2px); }
+.comp { margin-top: 14px; }
+.comp td, .comp th { text-align: right; }
+.econ { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+.econ table.data td:first-child { position: static; background: none; }
+.memo-new { display: grid; gap: 8px; margin-bottom: 14px; }
+.memo-new textarea { width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 10px; font: inherit; resize: vertical; }
+.memos { display: grid; gap: 10px; }
+.memo-h { display: flex; gap: 10px; align-items: center; }
+.memo-h .x { margin-left: auto; border: 0; background: none; color: var(--muted); font-size: 16px; }
+.memo-b { white-space: pre-wrap; margin-top: 6px; line-height: 1.6; }
+.navgrp .nav a { padding-top: 7px; padding-bottom: 7px; }
+.catpick { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px 10px; margin-bottom: 14px; max-height: 380px; overflow: auto; }
+.catpick label { display: flex; gap: 6px; align-items: center; font-size: 13px; }

@@ -9,7 +9,7 @@ TTM = 최근 4개 분기 합(DART 분기 단독 값). DART가 없는 종목은 �
 
 COLS = [
     # 기본
-    "code", "name", "market", "mktcap", "price", "chg",
+    "code", "name", "market", "sector", "mktcap", "price", "chg",
     # 재무 (억원)
     "rev", "gp", "op", "np", "assets", "equity", "liab", "cfo", "capex", "fcf", "netcash",
     # 펀더멘탈 (%)

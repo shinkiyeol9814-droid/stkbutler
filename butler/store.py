@@ -32,6 +32,16 @@ SCHEMA = {
     "consensus_hist": ["date", "code", "period", "revenue", "op", "np", "eps", "target_price"],
     "employee": ["code", "year", "emp", "emp_f", "salary_total", "salary_avg", "execs"],
     "meta": ["key", "value"],
+    # 인사이트 (butler/insight.py)
+    "disclosure": ["date", "rcept_no", "code", "name", "market", "cat", "title", "filer", "rm"],
+    "research": ["date", "kind", "id", "code", "name", "category", "title", "broker", "reads"],
+    "news": ["dt", "office", "oid", "aid", "title", "body"],
+    "sector": ["no", "name", "count", "mktcap", "chg", "r1m", "r3m", "r6m", "ytd", "r1y", "rise", "fall"],
+    "industry": ["code", "sector_no", "sector"],
+    "market": ["date", "kospi", "kosdaq", "usdkrw", "breadth", "hl", "foreign", "fg",
+               "s_mom", "s_str", "s_vol", "s_fx", "s_br", "s_hl", "s_fr"],
+    "econ": ["group", "name", "code", "price", "chg", "at"],
+    "signal": ["date", "code", "name", "type", "text", "v"],
     "company": ["code", "updated", "json"],      # 화면용 종목별 묶음(파생 데이터, 매일 다시 만든다)
     "screen": SCREEN_COLS,                       # 스크리너 지표 표(파생, 매일 다시 만든다)
 }
