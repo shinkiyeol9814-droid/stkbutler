@@ -80,6 +80,12 @@ class LocalStore:
             for r in rows:
                 w.writerow([_cell(r.get(h)) for h in hdr])
 
+    def upsert(self, tab, rows, key="code"):
+        """key가 같은 줄은 바꾸고 없는 건 뒤에 붙인다."""
+        new = {str(r[key]): r for r in rows}
+        old = [r for r in self.read(tab) if str(r.get(key)) not in new]
+        self.replace(tab, old + list(new.values()))
+
     def append(self, tab, rows):
         if not rows:
             return
@@ -123,15 +129,45 @@ class SheetStore:
         w = self.ws(tab)
         hdr = SCHEMA[tab]
         data = [[_cell(r.get(h)) for h in hdr] for r in rows]
+        # 먼저 지우면 그 사이 앱이 빈 탭을 읽는다 → 지우지 않고 덮어쓴 뒤 남는 아래 줄만 지운다.
         need = len(data) + 1
         if w.row_count < need or w.col_count < len(hdr):
-            w.resize(rows=max(need, 2), cols=len(hdr))
-        w.batch_clear([f"A2:{_col(len(hdr))}{max(w.row_count, 2)}"])
+            w.resize(rows=max(need, w.row_count, 2), cols=max(len(hdr), w.col_count))
         w.update([hdr], "A1")
         for i in range(0, len(data), self.CHUNK):
             w.update(data[i:i + self.CHUNK], f"A{i + 2}", value_input_option="RAW")
         if w.row_count > need:
+            w.batch_clear([f"A{need + 1}:{_col(w.col_count)}{w.row_count}"])
             w.resize(rows=max(need, 2))
+
+    MAX_REQ = 8_000_000   # 한 번에 보내는 글자 수 상한 (company JSON이 한 줄 수만 자)
+
+    def upsert(self, tab, rows, key="code"):
+        """key(A열)가 같은 줄만 그 자리에서 바꾸고, 없는 건 뒤에 붙인다 — 탭 전체를 다시 쓰지 않는다."""
+        if not rows:
+            return
+        w = self.ws(tab)
+        hdr = SCHEMA[tab]
+        assert hdr[0] == key
+        where = {}
+        for i, v in enumerate(w.col_values(1)[1:], start=2):
+            where.setdefault(str(v).zfill(6) if str(v).isdigit() else str(v), i)
+        last = _col(len(hdr))
+        upd, add, size = [], [], 0
+        for r in rows:
+            vals = [_cell(r.get(h)) for h in hdr]
+            i = where.get(str(r[key]))
+            if i is None:
+                add.append(r)
+                continue
+            upd.append({"range": f"A{i}:{last}{i}", "values": [vals]})
+            size += sum(len(str(v)) for v in vals)
+            if size >= self.MAX_REQ:
+                w.batch_update(upd, value_input_option="RAW")
+                upd, size = [], 0
+        if upd:
+            w.batch_update(upd, value_input_option="RAW")
+        self.append(tab, add)
 
     def append(self, tab, rows):
         if not rows:

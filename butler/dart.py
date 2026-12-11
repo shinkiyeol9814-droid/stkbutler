@@ -10,6 +10,7 @@
 """
 import io
 import os
+import threading
 import time
 import zipfile
 import xml.etree.ElementTree as ET
@@ -18,7 +19,14 @@ import requests
 
 BASE = "https://opendart.fss.or.kr/api"
 REPRT = {1: "11013", 2: "11012", 3: "11014", 4: "11011"}   # 1분기, 반기, 3분기, 사업보고서
-_S = requests.Session()
+_TL = threading.local()       # 여러 스레드가 동시에 부르므로 스레드마다 세션 하나
+_LOCK = threading.Lock()
+
+
+def _session():
+    if not hasattr(_TL, "s"):
+        _TL.s = requests.Session()
+    return _TL.s
 
 
 class RateLimited(Exception):
@@ -40,8 +48,9 @@ def _get(path, **params):
     params["crtfc_key"] = key()
     for i in range(3):
         try:
-            r = _S.get(f"{BASE}/{path}", params=params, timeout=30)
-            CALLS += 1
+            r = _session().get(f"{BASE}/{path}", params=params, timeout=60)
+            with _LOCK:
+                CALLS += 1
             if r.status_code == 200:
                 break
         except Exception:

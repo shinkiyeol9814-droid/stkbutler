@@ -21,6 +21,7 @@ import argparse
 import json
 import os
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 
 from butler import dart, insight, naver
@@ -34,7 +35,41 @@ DART_BUDGET = int(os.environ.get("DART_BUDGET", "15000"))   # 하루 20,000회 �
 # GitHub 잡 제한(5시간)에 걸려 통째로 취소되면 받은 것도 못 남기고 인사이트·build도 못 돈다.
 DART_MINUTES = float(os.environ.get("DART_MINUTES", "210"))
 FLUSH_CALLS = 500       # DART를 이만큼 부를 때마다 받은 행과 진행 상태를 저장한다
+BUILD_MINUTES = float(os.environ.get("BUILD_MINUTES", "20"))  # dart_full 도중 이 간격으로 받은 종목만 화면에 반영
+_BUILD_CACHE = {}       # 중간 반영 때 그동안 안 바뀌는 탭은 한 번만 읽는다
+# dart_q가 DART 시간을 다 써 버리면 10년 연간 재무(dart_full)를 못 받는다 — 첫 백필 때 dart_q만 2시간 넘게 걸렸다.
+# 그래서 dart_q는 이 시간(분)까지만 쓰고 넘긴다(최신 분기부터 받으므로 남는 건 오래된 분기, 다음 날 이어서).
+DART_Q_MINUTES = float(os.environ.get("DART_Q_MINUTES", "60"))
+# DART 응답이 느리다(첫 백필 실측: 다중회사 주요계정 한 번에 평균 25초) — 한 번에 하나씩 기다리면 시간이 다 간다.
+# 그래서 이만큼 동시에 부른다. 하루 호출 한도(20,000)는 그대로이고, 너무 늘리면 DART가 IP를 막을 수 있다.
+DART_WORKERS = int(os.environ.get("DART_WORKERS", "8"))
 T0 = time.time()
+
+
+def par(fn, items):
+    """items를 DART_WORKERS개 스레드로 동시에 처리. 결과 순서 유지, 예외는 결과 자리에 예외 객체로 돌려준다."""
+    def safe(x):
+        try:
+            return fn(x)
+        except Exception as e:
+            return e
+    with ThreadPoolExecutor(max_workers=DART_WORKERS) as ex:
+        return list(ex.map(safe, items))
+
+
+def raise_limit(results):
+    """동시 호출 결과 중 하루 한도(020)가 있으면 다시 던진다. 다른 예외는 로그만."""
+    for r in results:
+        if isinstance(r, dart.RateLimited):
+            raise r
+        if isinstance(r, Exception):
+            log(f"! DART 실패: {r!r}")
+
+
+def log(msg):
+    """진행 로그 — 배치 시작부터 지난 시간과 DART 누적 호출 수를 붙인다."""
+    m = (time.time() - T0) / 60
+    print(f"  [{int(m // 60)}:{int(m % 60):02d} · DART {dart.CALLS:,}회] {msg}", flush=True)
 
 
 def dart_stop():
@@ -176,39 +211,45 @@ def step_dart_q(st, meta, codes):
     by_cc = {u["corp_code"]: u["code"] for u in uni}
     t = today()
     added = 0
-    for year in range(FIRST_YEAR, t.year + 1):
-        for q in (1, 2, 3, 4):
-            key = f"{year}Q{q}"
-            dl = _deadline(year, q)
-            if key in done or t < dl - timedelta(days=30):      # 아직 낼 때가 안 된 분기
-                continue
-            missing = [u["corp_code"] for u in uni if (u["code"], str(year), str(q)) not in have]
-            rows = []
-            cut = False
-            try:
-                for i in range(0, len(missing), 100):
-                    if dart_stop():
-                        cut = True
-                        break
-                    res = dart.multi_main(missing[i:i + 100], year, q)
-                    for cc, d in res.items():
-                        rows.append({"code": by_cc[cc], "year": year, "q": q, **d})
-                    time.sleep(0.2)
-            except dart.RateLimited:
-                print("dart_q: 호출 한도 도달")
-                cut = True
-            finally:
-                st.append("dart_q", rows)
-                added += len(rows)
-            # 기한 + 60일이 지난 분기는 늦게 낸 회사까지 받았다고 보고 다음부터 건너뛴다 (끝까지 받았을 때만)
-            if not cut and t > dl + timedelta(days=60) and not codes:
-                done.add(key)
-            meta.set("dart_q_done", sorted(done))
-            meta.save()
-            if cut:
-                print(f"dart_q: 오늘 몫을 다 써서 {key}에서 멈춤 — 내일 이어서")
-                print(f"dart_q: +{added}행 (DART {dart.CALLS}회)")
-                return
+    t_q = time.time()
+    todo = [(y, q) for y in range(t.year, FIRST_YEAR - 1, -1) for q in (4, 3, 2, 1)   # 최신 분기부터
+            if f"{y}Q{q}" not in done and t >= _deadline(y, q) - timedelta(days=30)]   # 아직 낼 때가 안 된 분기 제외
+    log(f"dart_q: 받을 분기 {len(todo)}개 ({', '.join(f'{y}Q{q}' for y, q in todo[:4])}{' …' if len(todo) > 4 else ''})")
+    for n_q, (year, q) in enumerate(todo, 1):
+        key = f"{year}Q{q}"
+        dl = _deadline(year, q)
+        missing = [u["corp_code"] for u in uni if (u["code"], str(year), str(q)) not in have]
+        rows = []
+        cut = False
+        chunks = [missing[i:i + 100] for i in range(0, len(missing), 100)]
+        try:
+            for i in range(0, len(chunks), DART_WORKERS):
+                if dart_stop() or time.time() - t_q > DART_Q_MINUTES * 60:
+                    cut = True
+                    break
+                results = par(lambda ch: dart.multi_main(ch, year, q), chunks[i:i + DART_WORKERS])
+                for res in results:
+                    if isinstance(res, dict):
+                        for cc, d in res.items():
+                            rows.append({"code": by_cc[cc], "year": year, "q": q, **d})
+                raise_limit(results)
+        except dart.RateLimited:
+            print("dart_q: 호출 한도 도달")
+            cut = True
+        finally:
+            st.append("dart_q", rows)
+            added += len(rows)
+        log(f"dart_q {key} ({n_q}/{len(todo)}): 빠진 {len(missing)}사 중 +{len(rows)}행{' — 중단' if cut else ''}")
+        # 기한 + 60일이 지난 분기는 늦게 낸 회사까지 받았다고 보고 다음부터 건너뛴다 (끝까지 받았을 때만)
+        if not cut and t > dl + timedelta(days=60) and not codes:
+            done.add(key)
+        meta.set("dart_q_done", sorted(done))
+        meta.save()
+        if cut:
+            why = "DART 몫을 다 써서" if dart_stop() else f"dart_q 시간 상한({DART_Q_MINUTES:.0f}분)이 지나"
+            print(f"dart_q: {why} {key}에서 멈춤 — 다음 실행이 이어 받는다")
+            print(f"dart_q: +{added}행 (DART {dart.CALLS}회)")
+            return
     print(f"dart_q: +{added}행 (DART {dart.CALLS}회)")
 
 
@@ -232,9 +273,28 @@ def step_dart_full(st, meta, codes):
     y_rows, d_rows = [], []
     n_y = n_d = 0
     mark = dart.CALLS
+    touched, last_build = set(), time.time()
+
+    def partial_build():             # 그사이 받은 종목만 company·screen에 반영 (배치가 끝나기 전에 앱에 뜨게)
+        nonlocal last_build
+        last_build = time.time()
+        if not touched:
+            return
+        try:
+            n = build_all(st, set(touched), cache=_BUILD_CACHE, fresh={"dart_y", "dividend", "company_info"})
+            log(f"중간 반영: {n}종목 → 앱에 보임")
+        except Exception as e:
+            log(f"중간 반영 실패: {e!r}")
+        touched.clear()
+
+    pos = 0
+    log(f"dart_full: 대상 {len(uni)}사, 기준 연도 {anchors}")
 
     def flush():                     # 받은 만큼 시트에 남긴다 — 중간에 끊겨도 다음 실행이 이어 받는다
         nonlocal n_y, n_d, mark
+        if y_rows or d_rows:
+            log(f"dart_full: {pos}/{len(uni)}사까지 (지금 {uni[pos - 1]['name'] if pos else '-'}) · 이번 재무 +{len(y_rows)} 배당 +{len(d_rows)}")
+        touched.update(r["code"] for r in y_rows + d_rows)
         st.append("dart_y", y_rows)
         st.append("dividend", d_rows)
         if dart.CALLS > mark:
@@ -246,41 +306,60 @@ def step_dart_full(st, meta, codes):
         d_rows.clear()
         mark = dart.CALLS
 
+    def one(u):                      # 한 회사 몫 — 스레드에서 돈다. 공유 상태는 읽기만 하고 결과를 돌려준다
+        c, cc = u["code"], u["corp_code"]
+        ys, ds, emp_keys, rec = {}, {}, [], None
+        for y in anchors:
+            if (c, str(y)) not in have_y and f"{c}:{y}:f" not in empty:
+                res = dart.full_annual(cc, y)
+                if not res:
+                    emp_keys.append(f"{c}:{y}:f")
+                ys.update(res)
+            if (c, str(y)) not in have_d and f"{c}:{y}:d" not in empty:
+                res = dart.dividends(cc, y)
+                if not res:
+                    emp_keys.append(f"{c}:{y}:d")
+                ds.update(res)
+        if not info.get(c, {}).get("ceo"):
+            rec = {k: v for k, v in dart.company(cc).items() if v}
+            rec.update(dart.shares(cc, fy))
+        return c, ys, ds, emp_keys, rec
+
     try:
-        for u in uni:
-            c, cc = u["code"], u["corp_code"]
+        for i in range(0, len(uni), DART_WORKERS):
+            pos = i
             if dart_stop():
-                print("dart_full: 오늘 몫을 다 써서 멈춤 — 내일 이어서")
+                print(f"dart_full: 오늘 몫을 다 써서 {pos}/{len(uni)}사({uni[pos]['name']})에서 멈춤 — 내일 이어서")
                 break
             if dart.CALLS - mark >= FLUSH_CALLS:
                 flush()
-            for y in anchors:
-                if (c, str(y)) not in have_y and f"{c}:{y}:f" not in empty:
-                    res = dart.full_annual(cc, y)
-                    if not res:
-                        empty.add(f"{c}:{y}:f")
-                    for yy, d in res.items():
-                        if (c, str(yy)) not in have_y:
-                            y_rows.append({"code": c, "year": yy, **d})
-                            have_y.add((c, str(yy)))
-                if (c, str(y)) not in have_d and f"{c}:{y}:d" not in empty:
-                    res = dart.dividends(cc, y)
-                    if not res:
-                        empty.add(f"{c}:{y}:d")
-                    for yy, d in res.items():
-                        if (c, str(yy)) not in have_d:
-                            d_rows.append({"code": c, "year": yy, **d})
-                            have_d.add((c, str(yy)))
-            if not info.get(c, {}).get("ceo"):
-                rec = info.setdefault(c, {"code": c})
-                rec.update({k: v for k, v in dart.company(cc).items() if v})
-                rec.update(dart.shares(cc, fy))
-                rec["updated"] = now_str()
+                if not codes and time.time() - last_build >= BUILD_MINUTES * 60:
+                    partial_build()
+            results = par(one, uni[i:i + DART_WORKERS])
+            for r in results:
+                if not isinstance(r, tuple):
+                    continue
+                c, ys, ds, emp_keys, rec = r
+                for yy, d in ys.items():
+                    if (c, str(yy)) not in have_y:
+                        y_rows.append({"code": c, "year": yy, **d})
+                        have_y.add((c, str(yy)))
+                for yy, d in ds.items():
+                    if (c, str(yy)) not in have_d:
+                        d_rows.append({"code": c, "year": yy, **d})
+                        have_d.add((c, str(yy)))
+                empty.update(emp_keys)
+                if rec is not None:
+                    info.setdefault(c, {"code": c}).update({**rec, "updated": now_str()})
+            pos = min(i + DART_WORKERS, len(uni))
+            raise_limit(results)
     except dart.RateLimited:
         print("dart_full: DART 하루 한도 도달 — 내일 이어서")
     finally:
         mark = -1                    # 마지막엔 company_info도 꼭 쓴다
         flush()
+        if not codes:
+            partial_build()
     print(f"dart_full: 재무 +{n_y} 배당 +{n_d} (DART 누적 {dart.CALLS}회)")
 
 
@@ -298,8 +377,12 @@ def step_dart_emp(st, meta, codes):
     n = 0
     mark = dart.CALLS
 
+    pos = 0
+
     def flush():
         nonlocal n, mark
+        if rows:
+            log(f"dart_emp: {pos}/{len(uni)}사까지 · 이번 +{len(rows)}행")
         st.append("employee", rows)
         meta.set("dart_emp_empty", sorted(empty))
         meta.save()
@@ -308,22 +391,34 @@ def step_dart_emp(st, meta, codes):
         mark = dart.CALLS
 
     try:
-        for u in uni:
-            if dart_stop():
-                print("dart_emp: 오늘 몫을 다 써서 멈춤 — 내일 이어서")
-                break
-            if dart.CALLS - mark >= FLUSH_CALLS:
-                flush()
+        def one(u):
+            out, emp_keys = [], []
             for y in (fy, fy - 1):
                 k = f"{u['code']}:{y}"
                 if (u["code"], str(y)) in have or k in empty:
                     continue
                 d = dart.employees(u["corp_code"], y)
                 if not d:
-                    empty.add(k)
+                    emp_keys.append(k)
                     continue
                 d.update(dart.executives(u["corp_code"], y))
-                rows.append({"code": u["code"], "year": y, **d})
+                out.append({"code": u["code"], "year": y, **d})
+            return out, emp_keys
+
+        for i in range(0, len(uni), DART_WORKERS):
+            pos = i
+            if dart_stop():
+                print(f"dart_emp: 오늘 몫을 다 써서 {pos}/{len(uni)}사에서 멈춤 — 내일 이어서")
+                break
+            if dart.CALLS - mark >= FLUSH_CALLS:
+                flush()
+            results = par(one, uni[i:i + DART_WORKERS])
+            for r in results:
+                if isinstance(r, tuple):
+                    rows.extend(r[0])
+                    empty.update(r[1])
+            pos = min(i + DART_WORKERS, len(uni))
+            raise_limit(results)
     except dart.RateLimited:
         print("dart_emp: DART 하루 한도 도달 — 내일 이어서")
     finally:

@@ -128,14 +128,23 @@ def build_one(code, uni, snap, info, fin, dq, dy, dv, px, ch):
     return obj, s
 
 
-def build_all(st, codes=None):
-    uni = {r["code"]: r for r in st.read("universe")}
-    snap = {r["code"]: r for r in st.read("snapshot")}
-    info = {r["code"]: r for r in st.read("company_info")}
-    fin, dq, dy, dv, px, ch, emp = (group(st.read(t)) for t in
+def build_all(st, codes=None, cache=None, fresh=()):
+    """codes가 있으면 그 종목만 만들어 company·screen의 해당 줄만 바꾼다.
+    cache(dict)를 주면 fresh에 없는 탭은 한 번 읽은 것을 다시 쓴다 — 배치 도중 여러 번 부를 때 시트 읽기를 줄인다."""
+    def read(t):
+        if cache is None or t in fresh:
+            return st.read(t)
+        if t not in cache:
+            cache[t] = st.read(t)
+        return cache[t]
+
+    uni = {r["code"]: r for r in read("universe")}
+    snap = {r["code"]: r for r in read("snapshot")}
+    info = {r["code"]: r for r in read("company_info")}
+    fin, dq, dy, dv, px, ch, emp = (group(read(t)) for t in
                                     ("naver_fin", "dart_q", "dart_y", "dividend", "price_m", "consensus_hist",
                                      "employee"))
-    sector = {r["code"]: r["sector"] for r in st.read("industry")}
+    sector = {r["code"]: r["sector"] for r in read("industry")}
     targets = [c for c in uni if not codes or c in codes]
     rows, srows, sig = [], [], []
     today = datetime.now(KST).strftime("%Y-%m-%d")
@@ -150,11 +159,11 @@ def build_all(st, codes=None):
             sig += [{"date": today, "code": c, "name": obj.get("name"), **x} for x in signals(obj, sr)]
         except Exception as e:                           # 지표 한 종목이 깨져도 나머지는 만든다
             print(f"screen {c}: {e!r}")
-    if codes:                                            # 일부 종목만 다시 만들 땐 나머지는 그대로 둔다
-        rows = [r for r in st.read("company") if r["code"] not in codes] + rows
-        srows = [r for r in st.read("screen") if r["code"] not in codes] + srows
+    if codes:                                            # 일부 종목만: 그 줄만 바꾸고 나머지는 그대로 둔다
+        st.upsert("company", rows)
+        st.upsert("screen", srows)
+        return len(targets)
     st.replace("company", rows)
     st.replace("screen", srows)
-    if not codes:
-        st.replace("signal", sig)
+    st.replace("signal", sig)
     return len(targets)
