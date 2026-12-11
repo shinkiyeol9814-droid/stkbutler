@@ -785,6 +785,43 @@
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("#app").classList.remove("menu-open"); });
   window.addEventListener("resize", () => state.charts.forEach((c) => c.resize()));
 
+  // ------------------------------------------------------------------ 새 배포 자동 반영
+  // GitHub Pages는 모든 파일을 10분 캐시(max-age=600)하고, 배포마다 모든 파일의 Last-Modified가 그 시각으로 바뀐다.
+  // 서버의 index.html 시각이 지금 페이지(document.lastModified)보다 새로우면, 이 페이지가 쓰는 파일을 캐시를 건너뛰어
+  // 다시 받아 HTTP 캐시를 갈아 끼운 뒤 새로고침한다(Ctrl+Shift+R 없이). 화면을 보고 있을 때는 안내만 띄운다.
+  const pageTime = Date.parse(document.lastModified) || 0;
+  let updating = false;
+  async function serverTime() {
+    try {
+      const r = await fetch(`index.html?t=${Date.now()}`, { method: "HEAD", cache: "no-store" });
+      return Date.parse(r.headers.get("last-modified")) || 0;
+    } catch { return 0; }
+  }
+  async function applyUpdate(t) {
+    if (updating || sessionStorage.getItem("stk:updated-to") === String(t)) return;   // 이미 한 번 시도했다 — 되풀이하지 않는다
+    updating = true;
+    sessionStorage.setItem("stk:updated-to", String(t));
+    const files = ["./", "index.html", "changelog.json", ...[...document.querySelectorAll("script[src], link[rel=stylesheet]")]
+      .map((el) => el.getAttribute("src") || el.getAttribute("href")).filter((u) => u && !/^(https?:)?\/\//.test(u))];
+    await Promise.all(files.map((f) => fetch(f, { cache: "reload" }).catch(() => {})));
+    location.reload();
+  }
+  async function checkUpdate(auto) {
+    if (CFG.API_URL === "local" || updating || !pageTime) return;
+    const t = await serverTime();
+    if (t <= pageTime + 1000) return;
+    if (auto) return applyUpdate(t);
+    const tip = $("#tip");
+    tip.innerHTML = `새 버전이 나왔습니다 <button class="link" type="button">지금 적용</button>`;
+    tip.hidden = false;
+    tip.querySelector("button").onclick = () => applyUpdate(t);
+  }
+  checkUpdate(true);                                               // 열 때: 바로 최신으로
+  document.addEventListener("visibilitychange", () => {            // 다른 탭·앱에 있다 돌아올 때: 보고 있지 않았으니 바로 적용
+    if (document.visibilityState === "visible") checkUpdate(true);
+  });
+  setInterval(() => document.visibilityState === "visible" && checkUpdate(false), 10 * 60 * 1000);   // 보는 중: 안내만
+
   // ------------------------------------------------------------------ 시작
   document.addEventListener("DOMContentLoaded", () => {
     setTheme(document.documentElement.dataset.theme === "light" ? "light" : "dark");

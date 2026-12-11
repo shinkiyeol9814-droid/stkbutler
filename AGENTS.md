@@ -99,6 +99,10 @@ AI 코딩 에이전트(Claude Code 등)를 위한 프로젝트 가이드. 코드
   경고가 뜨고, 사용자 한도는 **평생 100명**(재설정 불가). 민감 범위(spreadsheets.readonly)라 심사 없이 한도가 풀리지 않는다.
   게시에는 홈페이지·개인정보처리방침 URL이 필요해 `docs/privacy.html`을 둔다.
 - 토큰은 sessionStorage `stk:token`(탭을 닫으면 사라짐). 401 → 다시 로그인, 403/404 → 접근 요청 화면.
+  단 403 본문이 scope 부족(`ACCESS_TOKEN_SCOPE_INSUFFICIENT`)이면 동의 화면에서 Sheets 항목을 체크하지 않은 것 →
+  체크 안내(`SCOPE_MSG`)를 보이고 다음 로그인은 `prompt: "consent"`. 접근 요청 링크는 `?authuser=로그인한 이메일`로 연다.
+- **로그아웃에서 `google.accounts.oauth2.revoke`를 부르지 말 것.** 동의가 취소돼 매번 동의 화면을 다시 거친다.
+- 종목 목록(universe)은 localStorage `stk:universe`에 두고 로그인 직후 먼저 그린다(직접 로그아웃·권한 없음이면 지움).
 - 배치는 서비스 계정(`stkbutler-batch@stkbutler.iam.gserviceaccount.com`, 시트 편집자)으로 쓴다.
 
 ---
@@ -258,6 +262,10 @@ python -m http.server 8000 --directory docs                                    #
 - `local_db/`, `docs/local/`은 커밋하지 않는다(.gitignore).
 - 파일은 LF로 쓴다(Python은 `newline="\n"`).
 - 브라우저 캐시 때문에 고친 JS가 안 보이면 `?r=숫자`를 붙여 연다.
+- **배포 자동 반영(app.js '새 배포 자동 반영'):** Pages는 모든 파일을 10분 캐시하고 배포마다 Last-Modified가 바뀐다.
+  `HEAD index.html`(no-store)의 시각이 `document.lastModified`보다 새로우면 페이지가 쓰는 같은 출처 파일을
+  `fetch(cache:"reload")`로 다시 받아 캐시를 갈아 끼우고 새로고침한다. 열 때·탭으로 돌아올 때는 자동, 보는 중엔 10분마다
+  확인해 '지금 적용' 안내. 되풀이 방지 `sessionStorage stk:updated-to`. 새 JS/CSS 파일은 index.html의 태그로 넣어야 대상에 든다.
 
 ---
 
