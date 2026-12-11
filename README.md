@@ -29,6 +29,21 @@
 | 배치용 서비스 계정 | `stkbutler-batch@stkbutler.iam.gserviceaccount.com` (시트 편집자) |
 | 로그인용 OAuth 클라이언트 | `stkbutler-web` (승인된 원본: github.io, localhost:8000) — 동의 화면 *게시됨*, 개인정보처리방침 `docs/privacy.html` |
 | GitHub 시크릿 | `GCP_SA_JSON`, `SHEET_ID`, `DART_API_KEY`(직접 발급 후 등록) |
+| 정기 실행 | cron-job.org 잡 `stkbutler_tick` → `repository_dispatch`(tick) → `scheduler.yml` (아래) |
+
+## 정기 실행 (cron-job.org)
+
+GitHub 자체 예약 실행은 몇 시간씩 늦거나 빠진다(2026-12-10 새벽 배치가 발화하지 않음). 그래서 cron-job.org가 깨운다.
+
+| 항목 | 값 |
+|---|---|
+| URL · 방식 | `POST https://api.github.com/repos/shinkiyeol9814-droid/stkbutler/dispatches` |
+| 본문 | `{"event_type": "tick"}` |
+| 헤더 | `Accept: application/vnd.github+json`, `Authorization: Bearer <fine-grained 토큰, Contents: Read and write>` |
+| 일정 | 매일, Asia/Seoul, 시 3·8·12·16·19 × 분 0·30 |
+
+`scheduler.yml`이 시각을 보고 매일 03:00 → 새벽 배치(nightly), 평일 08:30·12:30·16:30·19:30 → 인사이트만 실행한다.
+나머지 tick은 아무것도 하지 않는다. 토큰은 cron-job.org에만 둔다.
 
 ## 사용자 추가 (요청 → 승인)
 
