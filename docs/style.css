@@ -60,7 +60,7 @@ button { font: inherit; cursor: pointer; }
 /* 레이아웃 */
 .app { display: grid; grid-template-columns: 210px 1fr; min-height: 100vh; }
 .side { background: var(--surface); border-right: 1px solid var(--line); padding: 18px 14px; display: flex;
-  flex-direction: column; gap: 6px; position: sticky; top: 0; height: 100vh; }
+  flex-direction: column; gap: 6px; position: sticky; top: 0; height: 100vh; overflow-y: auto; overscroll-behavior: contain; }
 .side .brand { margin: 0; }
 .brand-row { display: flex; align-items: center; justify-content: space-between; margin: 0 6px 14px; }
 .ver { position: relative; border: 1px solid var(--line); background: var(--surface2); color: var(--muted); border-radius: 999px;
@@ -310,3 +310,25 @@ a.co { color: var(--accent); font-weight: 600; margin-right: 4px; }
 .navgrp .nav a { padding-top: 7px; padding-bottom: 7px; }
 .catpick { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px 10px; margin-bottom: 14px; max-height: 380px; overflow: auto; }
 .catpick label { display: flex; gap: 6px; align-items: center; font-size: 13px; }
+
+/* 가치평가(밴드) — valuation.js */
+.val .vctrl { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 4px 0 12px; }
+.val .vctrl .sp { flex: 1; }
+.vmult { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text2); }
+.vmult input { width: 72px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text);
+  font: inherit; text-align: right; }
+.vcards { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
+.vcard { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; display: grid; gap: 4px; min-width: 0; }
+.vcard b { font-size: 18px; font-variant-numeric: tabular-nums; }
+.vcard .small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vchart { height: 360px; }
+.vtbl td, .vtbl th { text-align: right; }
+.vtbl td:first-child, .vtbl th:first-child { text-align: left; }
+.vtbl tr.est td { color: var(--text2); }
+.vin { width: 100%; min-width: 84px; text-align: right; background: transparent; border: 1px solid transparent; border-radius: 6px;
+  padding: 4px 6px; color: inherit; font: inherit; font-variant-numeric: tabular-nums; }
+.vin:hover { border-color: var(--line); }
+.vin:focus { outline: none; border-color: var(--accent); background: var(--bg); }
+.vin.edited { border-color: var(--accent); color: var(--accent); }
+.vfoot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; flex-wrap: wrap; }
+@media (max-width: 900px) { .vcards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

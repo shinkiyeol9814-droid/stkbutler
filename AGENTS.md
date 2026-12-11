@@ -80,6 +80,7 @@ AI 코딩 에이전트(Claude Code 등)를 위한 프로젝트 가이드. 코드
 | `docs/app.js` | 데이터 계층(Sheets API), 로그인(GIS 토큰), 라우터, 기업 화면(탭·카드·차트), 검색, 테마, 버전 이력 |
 | `docs/screener.js` | 스크리너 화면 — `window.STK_PAGES.screener` |
 | `docs/insight.js` | 인사이트 화면 — `window.STK_PAGES.insight` |
+| `docs/valuation.js` | 종목 화면 '가치평가' 탭(`#/{코드}/sim`) — `window.STK_VAL`. Stkapp 가치평가 시뮬레이터를 옮긴 것 |
 | `docs/changelog.json` | 앱의 '버전 이력'(사이드바 위 버전 단추). **아래 '버전 이력 규칙' 참고** |
 | `docs/config.js` | OAuth 클라이언트 ID·시트 ID(공개 값). `?local` 로컬 모드, `?surge=local` |
 | `docs/privacy.html` | 개인정보처리방침 — OAuth 앱 '게시' 상태에 필요(지우지 말 것) |
@@ -215,7 +216,7 @@ GitHub 자체 `schedule`은 믿을 수 없다 — 2026-12-10 18:00 UTC(03:00 KST
 
 ## 화면 (`docs/`)
 
-- 라우팅은 해시: `#/` 홈, `#/watch`, `#/{코드}/{탭}`, `#/screener`, `#/insight/{feed|disclosure|research|news|signal|sector|market}`,
+- 라우팅은 해시: `#/` 홈, `#/watch`, `#/{코드}/{탭}`(탭: summary·business·finance·fundamental·valuation·sim·return·stock·consensus), `#/screener`, `#/insight/{feed|disclosure|research|news|signal|sector|market}`,
   `#/surge` `#/flow` `#/inst`(수급·급증). 사이드바 `data-nav`와 `route()`의 `navKey`가 맞아야 현재 메뉴가 강조된다.
 - 새 화면은 별도 파일에서 `window.STK_PAGES.이름 = async (ctx) => {}`로 등록하고 `index.html`에 스크립트를 넣는다.
   `ctx = {view, api, fmt, esc, LS, sub, css, echarts, charts, onAuth}`. 차트는 `ctx.charts`에 넣어야 화면 전환 때 정리된다.
@@ -225,6 +226,13 @@ GitHub 자체 `schedule`은 믿을 수 없다 — 2026-12-10 18:00 UTC(03:00 KST
   kosdaq-surge 쪽이 `embed`면 머리글·화면 탭을 숨기고 `theme`로 테마를 맞춘다. 데이터는 그 리포 JSON 그대로 두고
   시트로 옮기지 않는다(공개 시세 데이터이고 하루 4번 갱신이라 시트보다 낫다). 같은 github.io 출처라 CORS 문제 없음.
 - 메모 기능은 사용자 요청으로 뺐다(2026-12-10). 다시 넣지 말 것.
+- **가치평가(밴드) 탭** (`valuation.js`, 2026-12-11): 사용자가 Stkapp에서 쓰던 '가치평가 시뮬레이터'를 옮겼다(그쪽 코드는 사용자 것이라 로직을 그대로 따른다).
+  - 평가방식 PER(지배순이익)·POR(영업이익)·PBR(지배자본)·PEG(순이익 × 전년 대비 성장률%) × 목표배수 → 올해·+1·+2년 목표가.
+  - 밴드 = 보이는 기간 월말 배수 중 5~95% 구간의 최소~최대 4단계, 평균, 현재. 연도 지표는 12/28에 찍고 직선으로 잇는다.
+    지표가 처음 양수인 해 앞은 자른다(앞을 평평하게 복사하면 밴드가 거짓말을 한다). 주가 축은 주가·목표·평균·현재 선에 맞춘다.
+  - 연도: DART 연간 우선, 없으면 네이버. 추정은 네이버가 **올해 한 해만** 준다 → 올해~+2년 빈 줄을 만들어 사용자가 채운다.
+    고친 값은 localStorage `stk:val:est:{코드}`(서버 저장 없음). 평가방식·배수·기간도 localStorage `stk:val:*`.
+  - 주가는 월봉(일봉을 저장하지 않는다) + 현재가. **EV/EBITDA는 뺐다** — 감가상각비·순차입금이 시트에 없다.
 
 ---
 

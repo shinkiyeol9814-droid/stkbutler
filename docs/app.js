@@ -15,7 +15,7 @@
 
   const TABS = [
     ["summary", "요약"], ["business", "사업정보"], ["finance", "재무정보"], ["fundamental", "펀더멘탈"],
-    ["valuation", "밸류에이션"], ["return", "주주환원"], ["stock", "주식정보"], ["consensus", "컨센서스"],
+    ["valuation", "밸류에이션"], ["sim", "가치평가"], ["return", "주주환원"], ["stock", "주식정보"], ["consensus", "컨센서스"],
   ];
 
   const state = {
@@ -541,10 +541,10 @@
   function controls(tab) {
     const seg = (name, items, cur) => `<div class="seg" data-seg="${name}">${items.map(([v, t]) =>
       `<button data-v="${v}" class="${String(cur) === String(v) ? "on" : ""}">${t}</button>`).join("")}</div>`;
-    const showUnit = !["stock", "valuation", "return", "business"].includes(tab);
+    const showUnit = !["stock", "valuation", "return", "business", "sim"].includes(tab);
     return `<div class="ctrl">
       ${showUnit ? seg("unit", [["TTM", "4분기누적"], ["Q", "분기"], ["Y", "연도"]], state.unit) : ""}
-      ${tab !== "business" ? seg("span", [[10, "10년"], [5, "5년"], [3, "3년"]], state.span) : ""}
+      ${!["business", "sim"].includes(tab) ? seg("span", [[10, "10년"], [5, "5년"], [3, "3년"]], state.span) : ""}
       <span class="sp"></span>
       ${tab !== "business" ? seg("view", [["chart", "차트"], ["table", "표"]], state.view) : ""}
     </div>`;
@@ -589,6 +589,10 @@
       `<div class="tabs">${TABS.map(([k, t]) => `<a class="tab ${k === tab ? "on" : ""}" href="#/${code}/${k}">${t}</a>`).join("")}</div>` +
       controls(tab);
     if (tab === "business") return business(view, co);
+    if (tab === "sim") {                       // 가치평가(밴드) — docs/valuation.js
+      return window.STK_VAL(view, co, { fmt, esc, css, LS, echarts, rows, charts: state.charts,
+        viewMode: () => state.view, rerender: () => showCompany(code, tab) });
+    }
     for (const [title, keys] of LAYOUT[tab] || LAYOUT.summary) {
       const g = section(view, title);
       keys.forEach((k) => CARDS[k](g, co));
