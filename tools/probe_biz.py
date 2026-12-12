@@ -38,17 +38,23 @@ def one(code, cm):
         if not cc:
             print(f"{code}: 고유번호 없음")
             return
-        reps = biz.want_reports(biz.report_list(cc), recent=1, anchors=1)     # 배치 1단계와 같은 범위
+        reps = biz.want_reports(biz.report_list(cc), recent=4, anchors=1)     # 1단계 + 분기 몇 개(누적 → 분기 확인용)
         obj = {"v": 1, "code": code}
         latest = max((r["period"] for r in reps), default="")
         for rep in sorted(reps, key=lambda r: r["period"]):
             got = biz.parse_report(rep, with_tables=rep["period"] == latest)
             if got is not None:
                 biz.merge(obj, rep, got)
+        ann = max((r["period"] for r in reps if r["annual"]), default="")
+        if ann:
+            obj["subs"] = {"y": ann[:4], "r": biz.subsidiaries(cc, int(ann[:4]))}
         s = json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
         open(f"{OUT}/biz_{code}.json", "w", encoding="utf-8", newline="\n").write(s)
         seg = obj.get("seg") or {}
-        print(f"{code}: 보고서 {len(reps)}건 · 부문매출 {sorted(seg)} {[n for n, _ in (seg[max(seg)] if seg else [])][:6]}"
+        sq = obj.get("sq") or {}
+        print(f"{code}: 보고서 {len(reps)}건 · 부문 {[n for n, _ in (seg[max(seg)] if seg else [])][:5]} 누적 {sorted(sq)}"
+              f" · 지역 {[(n, v) for n, v in (obj.get('gq') or {}).get(max(obj.get('gq') or {'': 0}), [])][:4]}"
+              f" · R&D {obj.get('rq')} {obj.get('rdy')} · 자회사 {(obj.get('subs') or {}).get('r', [])[:2]}"
               f" · 수주잔고 {len(obj.get('bl', {}))}기 · 가동률 {len(obj.get('ut', {}))}기 · 표 {len((obj.get('T') or {}).get('t', []))}개"
               f" · {len(s):,}자 · {time.time() - t:.0f}초")
 

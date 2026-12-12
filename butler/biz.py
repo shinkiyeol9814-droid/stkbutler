@@ -298,15 +298,45 @@ def tables(txt, max_rows=30, max_chars=30000):
     return out
 
 
-# ---------------------------------------------------------------- 부문별 매출 (연간)
-_PERIOD = re.compile(r"^(제\s*\d+\s*기|\d{4}\s*년?|당\s*기|전\s*기|전\s*전\s*기)")
+# ---------------------------------------------------------------- 기간 열이 있는 표 (부문 매출 · 연구개발비 · 지역)
+_PER_ANY = re.compile(r"제\s*\d+\s*기|20\d{2}|당\s*기|전\s*기|당\s*분\s*기|당\s*반\s*기|전\s*분\s*기")
 
 
-def _col_year(label, i, fy):
-    m = re.search(r"(20\d{2}|19\d{2})", label)
-    if m:
-        return int(m.group(1))
-    return fy - i
+def period_table(g, mult, fy):
+    """기간 열이 2개 이상인 표 → {cols:[열 이름], cur:현재 누적 열 위치, years:{위치: 연도}, rows:[[머리 칸들, [값(억원)...]]]}.
+    머리 줄(최대 3줄)을 열마다 이어 붙여 '제58기 3분기 · 누적'처럼 읽는다. 수량/금액으로 나뉘면 금액만."""
+    first = next((i for i, r in enumerate(g) if any(num(c) is not None for c in r[1:])), None)
+    if first is None or first == 0:
+        return None
+    head = g[max(0, first - 3):first]
+    width = max(len(r) for r in g)
+    labels = []
+    for c in range(width):
+        parts = []
+        for r in head:
+            v = (r[c] if c < len(r) else "").strip()
+            if v and v not in parts:
+                parts.append(v)
+        labels.append(" ".join(parts))
+    pcols = [c for c, l in enumerate(labels) if _PER_ANY.search(l)]
+    if any("금액" in labels[c] for c in pcols):
+        pcols = [c for c in pcols if "금액" in labels[c]]
+    pcols = [c for c in pcols if "수량" not in labels[c] and "비중" not in labels[c] and "%" not in labels[c]]
+    if len(pcols) < 2:
+        return None
+    cum = [c for c in pcols if "누적" in labels[c]]
+    cur = cum[0] if cum else pcols[0]
+    whole = [c for c in pcols if "3개월" not in labels[c].replace(" ", "")]
+    years = {c: _col_year(labels[c], i, fy) for i, c in enumerate(whole)}
+    rows = []
+    for r in g[first:]:
+        vals = [num(r[c]) if c < len(r) else None for c in pcols]
+        if all(v is None for v in vals):
+            continue
+        lead = [_name(x) for x in r[:pcols[0]] if x.strip() and num(x) is None]
+        if lead:
+            rows.append([lead, [None if v is None else round(v * mult / 1e8, 1) for v in vals]])
+    return {"cols": pcols, "cur": pcols.index(cur), "years": {pcols.index(c): y for c, y in years.items()}, "rows": rows}
 
 
 def _name(x):
@@ -314,8 +344,38 @@ def _name(x):
     return re.sub(r"(?<=[가-힣])\s+(?=[가-힣])", "", x.strip())
 
 
+def _col_year(label, i, fy):
+    m = re.search(r"(20\d{2}|19\d{2})", label)
+    return int(m.group(1)) if m else fy - i
+
+
+def _label_rows(cand):
+    """[[머리 칸들, 값들]] → [[이름, 값들]]. 같은 부문이 여러 줄이면 '부문 · 품목', 부문별 합계 줄이 있으면 그것만."""
+    count = {}
+    for lead, _ in cand:
+        count[lead[0]] = count.get(lead[0], 0) + 1
+    rows = []
+    for lead, vals in cand:
+        name = lead[0]
+        if _TOTAL_KW.match(name.replace(" ", "")) or name.replace(" ", "") in ("합계", "총합계", "매출합계"):
+            rows.append(["합계", vals])
+        elif count[name] > 1 and len(lead) > 1:
+            rows.append([f"{name} · {lead[-1][:24]}"[:48], vals])
+        else:
+            rows.append([name[:40], vals])
+    subt = [r for r in rows if r[0].endswith(" · 합계") or r[0].endswith(" · 소계")]
+    if len(subt) >= 2:                               # 부문마다 수출·내수·합계 줄 → 부문 합계만
+        tot = [r for r in rows if r[0] == "합계"]
+        rows = [[r[0].rsplit(" · ", 1)[0], r[1]] for r in subt] + tot[-1:]
+    tot = [r for r in rows if r[0] == "합계"]
+    if len(tot) > 1:                                 # 합계가 수출·내수·합계로 여러 줄이면 마지막 줄만
+        rows = [r for r in rows if r[0] != "합계"] + tot[-1:]
+    return rows
+
+
 def segments(txt, fy):
-    """사업보고서 → {name: {year: 억원}} 의 순서 있는 목록 [[이름, {연도: 값}]], 합계 행은 '합계'로."""
+    """부문별 매출 → {"cur": [[이름, 이번 보고서 누적 값]], "years": [[이름, {연도: 값}]](사업보고서만 의미)} | None.
+    '매출 및 수주상황'(없으면 '주요 제품')의 기간 열 2개 이상인 첫 표."""
     secs = sections(txt)
     order = [s for s in secs if re.search(r"매출", s[0])] + [s for s in secs if re.search(r"주요\s*제품", s[0])]
     for title, body, base in order:
@@ -323,46 +383,114 @@ def segments(txt, fy):
             g = grid(tm.group(0))
             if len(g) < 3:
                 continue
-            hi = next((i for i, r in enumerate(g[:4]) if sum(1 for c in r if _PERIOD.match(c.replace(" ", ""))) >= 2), None)
-            if hi is None:
-                continue
-            hdr = g[hi]
-            pcols = [c for c, v in enumerate(hdr) if _PERIOD.match(v.replace(" ", ""))]
-            # 같은 기간이 '수량/금액'으로 쪼개진 표는 건너뛴다(금액 열을 고르기 어렵다)
-            if len({hdr[c] for c in pcols}) != len(pcols):
-                continue
             mult, _ = unit_mult(body, tm.start())
             if mult is None:
                 continue
-            years = {c: _col_year(hdr[c], i, fy) for i, c in enumerate(pcols)}
-            cand = []
-            for r in g[hi + 1:]:
-                vals = {years[c]: round(num(r[c]) * mult / 1e8, 1) for c in pcols if c < len(r) and num(r[c]) is not None}
-                lead = [_name(x) for x in r[:pcols[0]] if x.strip() and num(x) is None]
-                if vals and lead:
-                    cand.append((lead, vals))
-            count = {}
-            for lead, _ in cand:
-                count[lead[0]] = count.get(lead[0], 0) + 1
-            rows = []
-            for lead, vals in cand:
-                name = lead[0]
-                if _TOTAL_KW.match(name.replace(" ", "")) or name.replace(" ", "") in ("합계", "총합계", "매출합계"):
-                    rows.append(["합계", vals])
-                elif count[name] > 1 and len(lead) > 1:     # 같은 부문이 여러 줄(품목별) → '부문 · 품목'
-                    rows.append([f"{name} · {lead[-1][:24]}"[:48], vals])
-                else:
-                    rows.append([name[:40], vals])
-            subt = [r for r in rows if r[0].endswith(" · 합계") or r[0].endswith(" · 소계")]
-            if len(subt) >= 2:                       # 부문마다 수출·내수·합계 줄이 있는 표 → 부문 합계만
-                tot = [r for r in rows if r[0] == "합계"]
-                rows = [[r[0].rsplit(" · ", 1)[0], r[1]] for r in subt] + tot[-1:]
-            tot = [r for r in rows if r[0] == "합계"]
-            if len(tot) > 1:                          # 합계가 수출·내수·합계로 여러 줄이면 마지막 줄만
-                rows = [r for r in rows if r[0] != "합계"] + tot[-1:]
-            if len(rows) >= 2:
-                return rows[:20]
+            t = period_table(g, mult, fy)
+            if not t or len(t["rows"]) < 2:
+                continue
+            rows = _label_rows(t["rows"])
+            if len(rows) < 2:
+                continue
+            cur = [[n, v[t["cur"]]] for n, v in rows if v[t["cur"]] is not None]
+            years = [[n, {y: v[i] for i, y in t["years"].items() if v[i] is not None}] for n, v in rows]
+            return {"cur": cur[:20], "years": years[:20]}
     return None
+
+
+# ---------------------------------------------------------------- 연구개발비
+_RD_SUM = re.compile(r"연구개발비용?\s*(합\s*계|총\s*계|계)|^합\s*계$|^계$")
+_RD_RATIO = re.compile(r"매출액?\s*(대비|비율|비중)|비율|비중")
+
+
+def rnd(txt, fy):
+    """{"cur": 억원, "ratio": %, "years": {연도: 억원}} | None — '연구개발활동' 소절의 연구개발비 표."""
+    for title, body, base in sections(txt):
+        if "연구개발" not in title:
+            continue
+        for tm in _TABLE.finditer(body):
+            block = tm.group(0)
+            if "연구개발" not in _txt(block)[:3000]:
+                continue
+            g = grid(block)
+            mult, _ = unit_mult(body, tm.start())
+            if mult is None:
+                continue
+            t = period_table(g, mult, fy)
+            if not t:
+                continue
+            total = next((v for lead, v in t["rows"] if _RD_SUM.search(" ".join(lead).replace(" ", "")) or _RD_SUM.search(lead[0])), None)
+            if total is None or total[t["cur"]] is None:
+                continue
+            ratio = None
+            for r in g:
+                lab = " ".join(x for x in r[:2] if num(x) is None)
+                if _RD_RATIO.search(lab):
+                    vals = [_pct(x) if _pct(x) is not None else num(x) for x in r[1:]]
+                    vals = [v for v in vals if v is not None]
+                    if vals and 0 <= vals[0] < 100:
+                        ratio = vals[0]
+                        break
+            return {"cur": total[t["cur"]], "ratio": ratio,
+                    "years": {y: total[i] for i, y in t["years"].items() if total[i] is not None}}
+    return None
+
+
+# ---------------------------------------------------------------- 지역별 매출 (연결재무제표 주석)
+_REGION = re.compile(r"^(국내|한국|대한민국|내수|수출|해외|미국|미주|북미|남미|중남미|유럽|구주|중국|아시아|아주|일본|중동|아프리카|"
+                     r"오세아니아|인도|베트남|동남아|동남아시아|기타|기타지역|기타국가|미국외|캐나다|독일|영국|홍콩|대만|싱가포르|호주)")
+
+
+def regions(txt):
+    """{"cur": [[지역, 억원]]} | None — 주석의 지역별 매출 표(첫 열에 지역 이름이 2개 이상, 기간 열에서 누적 우선)."""
+    m = re.search(r"<TITLE[^>]*>[^<]*(연결\s*)?재무제표\s*주석", txt)
+    start = m.start() if m else 0
+    for tm in _TABLE.finditer(txt, start):
+        block = tm.group(0)
+        head = _txt(block)[:1500]
+        if not re.search(r"지역|국가|소재지", head) and not re.search(r"지역", txt[max(0, tm.start() - 600):tm.start()]):
+            continue
+        g = grid(block)
+        names = [r[0] for r in g if r and _REGION.match(_name(r[0]).replace(" ", ""))]
+        if len(names) < 2:
+            continue
+        mult, _ = unit_mult(txt, tm.start())
+        if mult is None:
+            continue
+        # 기간 열 표면 누적 열, 아니면 첫 숫자 열(당기)
+        t = period_table(g, mult, 0)
+        out = []
+        if t:
+            for lead, v in t["rows"]:
+                n = lead[0]
+                if _REGION.match(n.replace(" ", "")) and v[t["cur"]] is not None:
+                    out.append([n[:20], v[t["cur"]]])
+        else:
+            for r in g:
+                n = _name(r[0]) if r else ""
+                vals = [num(x) for x in r[1:] if num(x) is not None]
+                if _REGION.match(n.replace(" ", "")) and vals:
+                    out.append([n[:20], round(vals[0] * mult / 1e8, 1)])
+        if len(out) >= 2 and sum(v for _, v in out) > 0:
+            return {"cur": out[:12]}
+    return None
+
+
+# ---------------------------------------------------------------- 자회사 (타법인 출자현황 API)
+def subsidiaries(corp_code, year):
+    """[[법인명, 지분율%, 장부가(억원), 목적, 총자산(억원), 순이익(억원)]] 장부가 큰 순 30개 — 사업보고서 기준. 금액 단위는 원."""
+    rows = dart._get("otrCprInvstmntSttus.json", corp_code=corp_code, bsns_year=str(year), reprt_code="11011")
+    out = []
+    for r in rows if isinstance(rows, list) else []:
+        nm = (r.get("inv_prm") or "").strip()
+        if not nm or nm in ("합계", "계", "-"):
+            continue
+        eok = lambda k: None if dart.amt(r.get(k)) is None else round(dart.amt(r.get(k)) / 1e8, 1)
+        out.append([nm[:40], dart.amt(r.get("trmend_blce_qota_rt")), eok("trmend_blce_acntbk_amount"),
+                    (r.get("invstmnt_purps") or "")[:20], eok("recent_bsns_year_fnnr_sttus_tot_assets"),
+                    eok("recent_bsns_year_fnnr_sttus_thstrm_ntpf")])
+    out.sort(key=lambda x: -(x[2] or 0))
+    return out[:30]
 
 
 # ---------------------------------------------------------------- 보고서 목록 · 종목 하나 수집
@@ -389,36 +517,47 @@ def parse_name(nm):
     return {"period": f"{m.group(2)}.{m.group(3)}", "annual": m.group(1) == "사업", "nm": re.sub(r"\s+", " ", nm).strip()}
 
 
+VER = 2      # 해석이 바뀌면 올린다 — 낮은 판의 종목은 2단계에서 원문을 다시 읽는다
+
+
 def parse_report(rep, with_tables):
-    """보고서 하나 → {bl, ut, seg?, T?}. 원문이 없으면 None."""
+    """보고서 하나 → {bl, ut, seg, rd, reg, T?}. 원문이 없으면 None."""
     txt = document(rep["rcept_no"])
     if not txt:
         return None
-    out = {"bl": backlog(txt), "ut": utilization(txt)}
-    if rep["annual"]:
-        out["seg"] = segments(txt, int(rep["period"][:4]))
+    fy = int(rep["period"][:4])
+    out = {"bl": backlog(txt), "ut": utilization(txt), "seg": segments(txt, fy), "rd": rnd(txt, fy), "reg": regions(txt)}
     if with_tables:
         out["T"] = tables(txt)
     return out
 
 
 def merge(obj, rep, got, keep=12):
-    """종목 묶음(obj)에 보고서 하나의 결과를 넣는다. 같은 기간은 새 접수번호가 이긴다."""
+    """종목 묶음(obj)에 보고서 하나의 결과를 넣는다. 같은 기간은 새 접수번호가 이긴다.
+    보고서별(기간 'YYYY.MM') 값: bl 수주잔고, ut 가동률, sq 부문 매출 누적, rq 연구개발비 누적, gq 지역 매출 누적
+    사업보고서 다년 값: seg {보고서연도: [[부문, {연도: 값}]]}, rdy {연도: 값}"""
     p = rep["period"]
+    obj["ver"] = VER
     obj.setdefault("src", {})[rep["rcept_no"]] = p
-    for k in ("bl", "ut"):
+    seg, rd, reg = got.get("seg") or {}, got.get("rd") or {}, got.get("reg") or {}
+    per = {"bl": got.get("bl"), "ut": got.get("ut"), "sq": seg.get("cur"),
+           "rq": {"v": rd["cur"], "r": rd.get("ratio")} if rd else None, "gq": reg.get("cur")}
+    for k, v in per.items():
         d = obj.setdefault(k, {})
-        if got.get(k):
-            d[p] = got[k]
+        if v:
+            d[p] = v
         else:
             d.pop(p, None)
         for old in sorted(d)[:-keep]:
             d.pop(old)
-    if rep["annual"] and got.get("seg"):
-        s = obj.setdefault("seg", {})
-        s[p[:4]] = got["seg"]
-        for old in sorted(s)[:-5]:
-            s.pop(old)
+    if rep["annual"]:
+        if seg.get("years"):
+            s = obj.setdefault("seg", {})
+            s[p[:4]] = seg["years"]
+            for old in sorted(s)[:-5]:
+                s.pop(old)
+        for y, v in (rd.get("years") or {}).items():
+            obj.setdefault("rdy", {}).setdefault(str(y), v) if str(y) != p[:4] else obj.setdefault("rdy", {}).__setitem__(str(y), v)
     if got.get("T") is not None and p >= (obj.get("T") or {}).get("p", ""):
         obj["T"] = {"p": p, "nm": rep["nm"], "rno": rep["rcept_no"], "t": got["T"]}
     return obj

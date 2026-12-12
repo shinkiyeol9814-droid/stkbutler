@@ -520,13 +520,18 @@ def step_biz(st, meta, codes):
         if reps is None:                                   # 단계 수집: 목록부터
             allr = biz.report_list(job_cc[code])
             reps = biz.want_reports(allr, recent=1, anchors=1) if lvl == 1 else biz.want_reports(allr, recent=8, anchors=3)
-            reps = [r for r in reps if r["rcept_no"] not in obj.get("src", {})]
+            reps = [r for r in reps if r["rcept_no"] not in (obj.get("src") or {}) or obj.get("ver", 0) < biz.VER]
+        if obj.get("ver", 0) < biz.VER and obj.get("src"):     # 해석이 바뀐 뒤 처음 — 원문을 다시 읽는다
+            obj = {"v": 1, "code": code}
         obj["lvl"] = max(obj.get("lvl", 0), lvl)
         latest = max([r["period"] for r in reps] + [(obj.get("T") or {}).get("p", "")])
         for rep in sorted(reps, key=lambda r: r["period"]):
             got = biz.parse_report(rep, with_tables=rep["period"] == latest)
             if got is not None:
                 biz.merge(obj, rep, got)
+        ann = max((r["period"] for r in reps if r["annual"]), default="")
+        if ann and ann[:4] > str((obj.get("subs") or {}).get("y", "")):   # 자회사(타법인 출자현황) — 새 사업보고서마다
+            obj["subs"] = {"y": ann[:4], "r": biz.subsidiaries(job_cc[code], int(ann[:4]))}
         obj.setdefault("src", {})
         return code, obj
 
