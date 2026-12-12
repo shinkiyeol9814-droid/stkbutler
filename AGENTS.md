@@ -139,6 +139,7 @@ AI 코딩 에이전트(Claude Code 등)를 위한 프로젝트 가이드. 코드
 - **meta 값은 셀 한도(5만 자)를 넘으면 `key#1`, `key#2` … 여러 줄로 나눠 저장한다(`Meta.PART`).** 2026-12-12 `dart_full_empty`가
   5만 자를 넘어 meta 저장이 터졌고, 그 예외가 main 밖으로 나가 dart_emp~build가 모두 건너뛰어졌다(등락 0%·옛 시세가 남음).
   main의 저장은 `save_meta()`로 감싸 실패해도 다음 단계가 돈다.
+- **전체 재무제표 계정 ID(`dart.FULL_IDS`)는 실측으로 맞췄다(2026-12-12, probe.yml의 `dump` 입력으로 계정 ID를 찍어 볼 수 있다).** 설비투자는 `…PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities`(전엔 틀린 ID라 FCF가 늘 비었다), 자사주는 `dart_AcquisitionOfTreasuryShares`. 표준코드가 없는 재무상태표 줄은 이름으로(`FULL_NAMES`). 감가상각비는 대부분 주석에만 있어 EBITDA는 일부 회사만. 항목을 늘리면 `FULL_VER`을 올린다 — dart_y의 fv가 낮은 줄은 다시 받고 (종목, 연도)마다 마지막 줄만 남긴다.
 - **DART 주요계정 이름은 보고서마다 다르다:** 사업보고서 '당기순이익(손실)', 분기·반기는 '분기순이익(손실)'·'반기순이익(손실)'.
   `dart._acct`가 공백·'(손실)'을 지우고 분기/반기를 당기로 맞춘다. 이걸 못 읽어 분기 np가 통째로 비었었다(PER·ROE·순이익률 공백).
   고친 뒤 첫 실행에 `meta.dart_q_np_fix`로 끝난 분기 표시를 지우고 np가 빈 줄만 다시 받는다(다시 받으면 마지막 줄만 남기게 정리).

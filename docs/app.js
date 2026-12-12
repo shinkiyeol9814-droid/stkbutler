@@ -591,7 +591,7 @@
       const d = yearly(co).map((r) => ({ ...r, ebitda: r.op != null && (r.dep != null || r.amort != null) ? r.op + (r.dep || 0) + (r.amort || 0) : null }))
         .map((r) => ({ ...r, em: pct(r.ebitda, r.revenue) }));
       card(g, { title: "EBITDA 마진", sub: "연간 · (영업이익 + 감가상각비 + 무형자산상각비) / 매출액", data: d, fmt: fmt.pct, series: [
-        { name: "EBITDA 마진", key: "em", type: "line" }], empty: FULL_EMPTY });
+        { name: "EBITDA 마진", key: "em", type: "line" }], empty: "감가상각비를 현금흐름표에 따로 적은 회사만 계산됩니다(대부분은 주석에만 있다)." });
     },
     growth2: (g, co) => {
       const base = series(co, state.unit === "Y" ? "Y" : "TTM", state.span + 1);
@@ -668,7 +668,7 @@
         return { ...r, ev, eve: ebitda > 0 && ev != null ? ev / ebitda : null };
       });
       card(g, { title: "EV/EBITDA", sub: "연말 · EV = 시가총액 + 차입금 − 현금·단기금융상품", data: d, fmt: fmt.x, series: [
-        { name: "EV/EBITDA", key: "eve", type: "line" }], empty: FULL_EMPTY });
+        { name: "EV/EBITDA", key: "eve", type: "line" }], empty: "감가상각비를 현금흐름표에 따로 적은 회사만 계산됩니다(대부분은 주석에만 있다)." });
     },
     pershare: (g, co) => {
       const all = rows(co.N).filter((r) => r.freq === "Y").slice(-(state.span + 3));
