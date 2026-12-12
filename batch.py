@@ -46,7 +46,7 @@ DART_Q_MINUTES = float(os.environ.get("DART_Q_MINUTES", "60"))
 DART_WORKERS = int(os.environ.get("DART_WORKERS", "8"))
 BIZ_MINUTES = float(os.environ.get("BIZ_MINUTES", "90"))     # 사업정보(원문) 백필에 쓰는 시간 상한
 BIZ_WORKERS = int(os.environ.get("BIZ_WORKERS", "12"))       # 원문은 한 건 수 초~30초 — 동시에 여러 종목
-BIZ_CALLS = int(os.environ.get("BIZ_CALLS", "4000"))         # 하루 DART 몫 중 사업정보 몫(dart_full 백필에 다 먹히지 않게)
+BIZ_CALLS = int(os.environ.get("BIZ_CALLS", "8000"))         # 하루 DART 몫 중 사업정보 몫 — 2026-12-13 4,000→8,000 (종목당 약 7.6회, 하룻밤 약 1,050사)
 T0 = time.time()
 
 
