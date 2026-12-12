@@ -314,7 +314,12 @@
     el.innerHTML = `<h3>${esc(o.title)}</h3>${o.sub ? `<div class="sub">${esc(o.sub)}</div>` : ""}<div class="body"></div>${o.note ? `<div class="note">${esc(o.note)}</div>` : ""}`;
     root.appendChild(el);
     const body = $(".body", el);
-    const data = (o.data || []).filter((r) => o.series.some((s) => r[s.key] != null));
+    const has = (r) => o.series.some((s) => r[s.key] != null);
+    let data = (o.data || []).filter(has);
+    if (o.gaps && data.length) {                 // 시간 축: 처음~끝 사이의 빈 기간은 빈 칸으로 남긴다
+      const all = o.data, a = all.indexOf(data[0]), b = all.indexOf(data[data.length - 1]);
+      data = all.slice(a, b + 1);
+    }
     if (!data.length) {
       body.innerHTML = `<div class="empty">${esc(o.empty || "데이터가 아직 없습니다.\n새벽 배치가 채우면 표시됩니다.")}</div>`;
       return el;
@@ -845,7 +850,20 @@
         else v = q === 4 ? C[p] : C[shift(p, 3 * q)] && C[shift(p, 12)] ? op(C[p], C[shift(p, 3 * q)], C[shift(p, 12)]) : null;
         if (v) out.push({ label: per(p), ym: p.replace(".", ""), v });
       }
-      return out.slice(-state.span * 4);
+      // 4분기 누적의 결산월 값 = 연간 값 — 사업보고서는 3개년을 주므로, 보고서를 안 받은 해도 채운다
+      if (state.unit === "TTM") for (const y of Object.keys(annual || {})) {
+        const ym = `${y}${String(acc).padStart(2, "0")}`;
+        if (!out.some((r) => r.ym === ym)) out.push({ label: `${y.slice(2)}.${String(acc).padStart(2, "0")}`, ym, v: annual[y] });
+      }
+      out.sort((a, c) => a.ym.localeCompare(c.ym));
+      // 빠진 분기는 빈 칸으로 둔다 — 안 그러면 22.12 다음에 바로 25.12가 붙어 시간 축이 거짓말을 한다
+      const full = [];
+      for (const r of out) {
+        for (let nx = full.length ? addMonths(full[full.length - 1].ym, 3) : r.ym; nx < r.ym; nx = addMonths(nx, 3))
+          full.push({ label: `${nx.slice(2, 4)}.${nx.slice(4)}`, ym: nx, v: {} });
+        full.push(r);
+      }
+      return full.slice(-state.span * 4);
     };
     const annualSeg = () => {                       // 사업보고서의 다년 값 {연도: {부문: 값}} — 최신 보고서가 이긴다
       const A = {};
@@ -868,13 +886,13 @@
       });
       const keys = [...main, ...(rest.length ? ["__etc"] : [])];
       const ser = keys.map((n) => ({ name: n === "__etc" ? "그 외" : n, key: n, stack: "s" }));
-      card(g, { title: `${title} 매출`, sub: `${unitName()} · 억원 · ${src}`, data: d, series: ser, wide: true });
+      card(g, { title: `${title} 매출`, sub: `${unitName()} · 억원 · ${src}`, data: d, series: ser, wide: true, gaps: true });
       const sh = d.map((r) => {
         const tot = keys.reduce((a, n) => a + Math.max(0, r[n] || 0), 0);
         return Object.fromEntries([["label", r.label], ...keys.map((n) => [n, tot > 0 && r[n] != null ? (Math.max(0, r[n]) / tot) * 100 : null])]);
       });
-      card(g, { title: `${title} 매출 비중`, sub: `${unitName()} · %`, data: sh, fmt: fmt.pct, max: 100, series: ser.map((s) => ({ ...s })) });
-      if (total) card(g, { title: `${title} 매출 합계 vs 시가총액`, sub: `${unitName()} · 억원 · 시가총액은 기간 말 월말 종가 × 현재 주식수`, data: d, series: [
+      card(g, { title: `${title} 매출 비중`, sub: `${unitName()} · %`, data: sh, fmt: fmt.pct, max: 100, gaps: true, series: ser.map((s) => ({ ...s })) });
+      if (total) card(g, { title: `${title} 매출 합계 vs 시가총액`, sub: `${unitName()} · 억원 · 시가총액은 기간 말 월말 종가 × 현재 주식수`, data: d, gaps: true, series: [
         { name: "매출 합계", key: "__sum" }, { name: "시가총액", key: "__cap", type: "line", color: css("--text") }] });
     };
 
@@ -926,8 +944,8 @@
       const rev = Object.fromEntries(series(co, state.unit, 50).map((r) => [state.unit === "Y" ? `${r.y}${String(acc).padStart(2, "0")}` : r.key, r.revenue]));
       const ratio = Object.fromEntries(Object.entries(b.rq || {}).map(([p, x]) => [p.replace(".", ""), x.r]));
       const d = rd.map((r) => ({ label: r.label, v: r.v.v, r: rev[r.ym] > 0 && r.v.v != null ? (r.v.v / rev[r.ym]) * 100 : state.unit !== "Q" ? ratio[r.ym] ?? null : null }));
-      card(g4, { title: "연구개발비", sub: `${unitName()} · 억원 · 사업보고서 '연구개발활동'`, data: d, series: [{ name: "연구개발비", key: "v" }] });
-      card(g4, { title: "매출액 대비 연구개발비", sub: `${unitName()} · %`, data: d, fmt: fmt.pct, series: [{ name: "연구개발비 / 매출액", key: "r", type: "line" }] });
+      card(g4, { title: "연구개발비", sub: `${unitName()} · 억원 · 사업보고서 '연구개발활동'`, data: d, gaps: true, series: [{ name: "연구개발비", key: "v" }] });
+      card(g4, { title: "매출액 대비 연구개발비", sub: `${unitName()} · %`, data: d, fmt: fmt.pct, gaps: true, series: [{ name: "연구개발비 / 매출액", key: "r", type: "line" }] });
     }
     empCards(g4, co);
 
