@@ -349,15 +349,23 @@ def _col_year(label, i, fy):
     return int(m.group(1)) if m else fy - i
 
 
+_NOT_SALES = re.compile(r"영업이익|영업손익|순이익|이익|손실|내부|조정|제거|연결조정|비중|%")
+
+
 def _label_rows(cand):
     """[[머리 칸들, 값들]] → [[이름, 값들]]. 같은 부문이 여러 줄이면 '부문 · 품목', 부문별 합계 줄이 있으면 그것만."""
+    # 영업이익·내부매출 줄이 섞인 표(부문 · 매출액/영업이익)는 매출 줄만, 머리의 '- ' 표시는 뺀다
+    cand = [([re.sub(r"^[-·ㆍ\s]+", "", x) for x in lead], v) for lead, v in cand]
+    cand = [(lead, v) for lead, v in cand if not _NOT_SALES.search(" ".join(lead[1:] or lead).replace(" ", ""))]
+    cand = [(lead[:-1] if len(lead) > 1 and re.fullmatch(r"매출액?|순?매출|영업수익", lead[-1].replace(" ", "")) else lead, v)
+            for lead, v in cand]
     count = {}
     for lead, _ in cand:
         count[lead[0]] = count.get(lead[0], 0) + 1
     rows = []
     for lead, vals in cand:
         name = lead[0]
-        if _TOTAL_KW.match(name.replace(" ", "")) or name.replace(" ", "") in ("합계", "총합계", "매출합계"):
+        if _TOTAL_KW.match(name.replace(" ", "")) or name.replace(" ", "") in ("합계", "총합계", "매출합계", "영업수익", "매출액", "총매출액"):
             rows.append(["합계", vals])
         elif count[name] > 1 and len(lead) > 1:
             rows.append([f"{name} · {lead[-1][:24]}"[:48], vals])
@@ -451,8 +459,8 @@ def regions(txt):
         if not re.search(r"지역|국가|소재지", head) and not re.search(r"지역", txt[max(0, tm.start() - 600):tm.start()]):
             continue
         g = grid(block)
-        names = [r[0] for r in g if r and _REGION.match(_name(r[0]).replace(" ", ""))]
-        if len(names) < 2:
+        names = [_name(r[0]) for r in g if r and _REGION.match(_name(r[0]).replace(" ", ""))]
+        if len(set(names)) < 2 or len(set(names)) != len(names):   # 같은 지역이 여러 줄 → 지역별 매출 표가 아님
             continue
         mult, _ = unit_mult(txt, tm.start())
         if mult is None:
@@ -471,7 +479,7 @@ def regions(txt):
                 vals = [num(x) for x in r[1:] if num(x) is not None]
                 if _REGION.match(n.replace(" ", "")) and vals:
                     out.append([n[:20], round(vals[0] * mult / 1e8, 1)])
-        if len(out) >= 2 and sum(v for _, v in out) > 0:
+        if len(out) >= 2 and sum(v for _, v in out) > 10:
             return {"cur": out[:12]}
     return None
 
@@ -482,12 +490,12 @@ def subsidiaries(corp_code, year):
     rows = dart._get("otrCprInvstmntSttus.json", corp_code=corp_code, bsns_year=str(year), reprt_code="11011")
     out = []
     for r in rows if isinstance(rows, list) else []:
-        nm = (r.get("inv_prm") or "").strip()
+        nm = re.sub(r"\s*\(주\s*\d+\)|\s*\(\*\d*\)", "", re.sub(r"\s+", " ", r.get("inv_prm") or "")).strip()
         if not nm or nm in ("합계", "계", "-"):
             continue
         eok = lambda k: None if dart.amt(r.get(k)) is None else round(dart.amt(r.get(k)) / 1e8, 1)
         out.append([nm[:40], dart.amt(r.get("trmend_blce_qota_rt")), eok("trmend_blce_acntbk_amount"),
-                    (r.get("invstmnt_purps") or "")[:20], eok("recent_bsns_year_fnnr_sttus_tot_assets"),
+                    re.sub(r"\s+", "", r.get("invstmnt_purps") or "")[:20], eok("recent_bsns_year_fnnr_sttus_tot_assets"),
                     eok("recent_bsns_year_fnnr_sttus_thstrm_ntpf")])
     out.sort(key=lambda x: -(x[2] or 0))
     return out[:30]

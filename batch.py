@@ -11,7 +11,7 @@
   prices    : 월봉 — 없는 종목은 2015년부터, 있는 종목은 지난달까지 빠진 달만 추가
   dart_q    : 분기 주요계정(100개사 단위) — 이미 있는 (종목, 분기)는 다시 받지 않는다
   dart_full : 사업보고서 전체 재무제표·배당·기업개요 — 하루 호출 한도 안에서 시총 큰 종목부터 백필
-  dart_emp  : 직원·임원 현황(최근 두 해) — 남은 호출 몫으로
+  dart_emp  : 직원·임원 현황(최근 네 해) — 남은 호출 몫으로
   disclosure, research, news, sector, market : 인사이트(공시·리포트·뉴스·업종·시장지표)
   build     : 화면용 JSON 묶음(company 탭) + 스크리너 지표(screen) + 투자신호(signal)
 
@@ -406,7 +406,7 @@ def step_dart_full(st, meta, codes):
 
 # ---------------------------------------------------------------- 6. dart_emp
 def step_dart_emp(st, meta, codes):
-    """직원·임원 현황(사업보고서) — 최근 두 해. dart_full 뒤 남은 호출 몫으로 시총 큰 종목부터."""
+    """직원·임원 현황(사업보고서) — 최근 네 해. dart_full 뒤 남은 호출 몫으로 시총 큰 종목부터."""
     if not has_dart():
         print("dart_emp: DART_API_KEY 없음 — 건너뜀")
         return
@@ -434,7 +434,7 @@ def step_dart_emp(st, meta, codes):
     try:
         def one(u):
             out, emp_keys = [], []
-            for y in (fy, fy - 1):
+            for y in (fy, fy - 1, fy - 2, fy - 3):
                 k = f"{u['code']}:{y}"
                 if (u["code"], str(y)) in have or k in empty:
                     continue

@@ -100,7 +100,7 @@ def years(full, main_q, divs):
 
 
 # ---------------------------------------------------------------- 묶기
-def build_one(code, uni, snap, info, fin, dq, dy, dv, px, ch):
+def build_one(code, uni, snap, info, fin, dq, dy, dv, px, ch, emp=()):
     num = lambda d, ks: {k: f(d.get(k)) for k in ks}
     obj = {
         "v": 1, "code": code, "name": uni.get("name"), "market": uni.get("market"),
@@ -119,6 +119,8 @@ def build_one(code, uni, snap, info, fin, dq, dy, dv, px, ch):
         "P": [[r["ym"], f(r["close"]), f(r.get("foreign_rate"))] for r in sorted(px, key=lambda r: r["ym"])],
         "CH": [[r["date"], r["period"], f(r.get("op")), f(r.get("eps")), f(r.get("target_price"))]
                for r in ch],
+        "E": [[int(r["year"]), f(r.get("emp")), f(r.get("emp_f")), f(r.get("salary_avg")), f(r.get("execs"))]
+              for r in sorted(emp, key=lambda r: str(r["year"]))],      # 직원·임원 (DART 사업보고서)
     }
     s = json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
     if len(s) > MAX_CELL:                               # 넘치면 설명·컨센서스 이력부터 줄인다
@@ -150,7 +152,7 @@ def build_all(st, codes=None, cache=None, fresh=()):
     today = datetime.now(KST).strftime("%Y-%m-%d")
     for c in targets:
         obj, js = build_one(c, uni[c], snap.get(c, {}), info.get(c, {}), fin.get(c, []), dq.get(c, []),
-                            dy.get(c, []), dv.get(c, []), px.get(c, []), ch.get(c, []))
+                            dy.get(c, []), dv.get(c, []), px.get(c, []), ch.get(c, []), emp.get(c, []))
         rows.append({"code": c, "updated": datetime.now(KST).strftime("%Y-%m-%d"), "json": js})
         try:
             sr = screen.row(obj, [{k: f(v) if k != "code" else v for k, v in r.items()} for r in emp.get(c, [])])
