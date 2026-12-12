@@ -337,3 +337,9 @@ a.co { color: var(--accent); font-weight: 600; margin-right: 4px; }
 .vin.edited { border-color: var(--accent); color: var(--accent); }
 .vfoot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; flex-wrap: wrap; }
 @media (max-width: 900px) { .vcards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* 사업정보 원문 표 */
+.biz-raw h4 { margin: 18px 0 6px; font-size: 13px; color: var(--text); }
+.biz-raw .unit { font-size: 11px; color: var(--muted); margin: 4px 0; text-align: right; }
+.biz-raw table.data td, .biz-raw table.data th { white-space: normal; min-width: 64px; }
+.biz-raw .note { font-size: 11px; color: var(--muted); margin: 4px 0 10px; }

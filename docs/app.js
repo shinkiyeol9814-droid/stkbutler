@@ -60,6 +60,7 @@
   async function api(action, params = {}) {
     if (CFG.API_URL === "local") {
       const url = action === "universe" ? "local/universe.json" : action === "company" ? `local/${params.code}.json`
+        : action === "biz" ? `local/biz_${params.code}.json`
         : ["screen", "insight"].includes(action) ? `local/${action}${params.tab ? "_" + params.tab : ""}.json` : null;
       if (!url) return action === "me" ? { email: "local@dev", name: "로컬" } : {};
       const r = await fetch(url);
@@ -92,6 +93,16 @@
         .map((r) => (r.code && /^\d{1,6}$/.test(r.code) ? { ...r, code: pad(r.code) } : r));
       state.insight[params.tab] = { t: Date.now(), rows: out };
       return out;
+    }
+    if (action === "biz") {                // 사업정보 — 종목당 한 줄(code, updated, src, json)
+      if (!state.bizRows) {
+        const col = await sheets("biz!A:A");
+        state.bizRows = new Map(col.map((r, idx) => [pad(r[0] ?? ""), idx + 1]));
+      }
+      const row = state.bizRows.get(params.code);
+      if (!row) return null;
+      const v = await sheets(`biz!D${row}`);
+      return v[0]?.[0] ? JSON.parse(v[0][0]) : null;
     }
     if (action === "company") {
       if (!state.codeRows) {
@@ -571,6 +582,95 @@
       ${i.description ? `<h3 style="margin-top:18px">사업 내용</h3><p class="desc">${esc(i.description)}</p>` : ""}`;
     g.appendChild(el);
     CARDS.perf(g, co);
+    bizCards(view, co.code);
+  }
+
+  /** 사업정보 — 정기보고서 원문에서 뽑은 부문별 매출·수주잔고·가동률·관련 표 (butler/biz.py) */
+  async function bizCards(view, code) {
+    const box = document.createElement("div");
+    box.innerHTML = `<div class="loading">사업보고서 내용을 불러오는 중…</div>`;
+    view.appendChild(box);
+    let b = state.bizCache?.get(code);
+    if (b === undefined) {
+      try { b = await api("biz", { code }); } catch (e) { box.innerHTML = `<div class="loading err">${esc(e.message)}</div>`; return; }
+      (state.bizCache ||= new Map()).set(code, b);
+    }
+    if (location.hash.split("/")[2] !== "business" || location.hash.split("/")[1] !== code) return;   // 그사이 다른 화면으로 갔다
+    box.innerHTML = "";
+    if (!b || !Object.keys(b.src || {}).length) {
+      box.innerHTML = `<div class="card wide" style="margin-top:12px"><h3>사업보고서 내용</h3><div class="empty">아직 수집되지 않았습니다. 새벽 배치가 시가총액 큰 종목부터 채웁니다.</div></div>`;
+      return;
+    }
+    const g = section(box, "사업보고서에서 뽑은 내용");
+    const per = (p) => `${p.slice(2, 4)}.${p.slice(5, 7)}`;
+
+    // 부문별 매출 (연간) — 최신 보고서의 부문 이름 기준, 그 보고서에 없는 해는 옛 보고서에서
+    const segY = Object.keys(b.seg || {}).sort().reverse();
+    if (segY.length) {
+      const names = [], val = {};
+      for (const y of segY) for (const [n, v] of b.seg[y]) {
+        if (n === "합계") continue;
+        if (y === segY[0] && !names.includes(n)) names.push(n);
+        for (const [yy, x] of Object.entries(v)) { (val[n] ||= {}); if (val[n][yy] == null) val[n][yy] = x; }
+      }
+      const years = [...new Set(names.flatMap((n) => Object.keys(val[n] || {})))].sort();
+      const last = years[years.length - 1];
+      const top = [...names].sort((a, b2) => Math.abs(val[b2]?.[last] || 0) - Math.abs(val[a]?.[last] || 0));
+      const main = top.slice(0, 7), rest = top.slice(7);
+      const d = years.map((y) => {
+        const o = { label: y };
+        for (const n of main) o[n] = val[n]?.[y] ?? null;
+        if (rest.length) o.__etc = rest.reduce((a, n) => a + (val[n]?.[y] || 0), 0);
+        return o;
+      });
+      const ser = main.map((n) => ({ name: n, key: n, stack: "s" }));
+      if (rest.length) ser.push({ name: "그 외", key: "__etc", stack: "s" });
+      card(g, { title: "부문별 매출", sub: "사업보고서 '매출 및 수주상황' · 연간 · 부문 간 내부거래 포함", data: d, series: ser, wide: true });
+    }
+
+    // 수주잔고 추이
+    const bl = Object.entries(b.bl || {}).sort(([a], [c]) => a.localeCompare(c));
+    if (bl.length) {
+      card(g, { title: "수주잔고", sub: "정기보고서 '수주상황' 표의 기말 잔고 합계", data: bl.map(([p, x]) => ({ label: per(p), v: x.total })),
+        series: [{ name: "수주잔고", key: "v" }] });
+      const [lp, lx] = bl[bl.length - 1];
+      if (lx.items?.length) {
+        const el = document.createElement("div");
+        el.className = "card";
+        el.innerHTML = `<h3>수주잔고 내역</h3><div class="sub">${per(lp)} 보고서 · 단위 ${esc(lx.unit || "")} → 억원</div>
+          <div class="tbl-wrap"><table class="data"><tbody>${lx.items.map(([n, v]) => `<tr><td>${esc(n)}</td><td>${fmt.eok(v)}</td></tr>`).join("")}
+          <tr><td><b>합계</b></td><td><b>${fmt.eok(lx.total)}</b></td></tr></tbody></table></div>`;
+        g.appendChild(el);
+      }
+    }
+
+    // 가동률 — 부문별 추이
+    const ut = Object.entries(b.ut || {}).sort(([a], [c]) => a.localeCompare(c));
+    if (ut.length) {
+      const lastRows = ut[ut.length - 1][1].rows || [];
+      const labs = lastRows.map((r) => r[0]).slice(0, 8);
+      const d = ut.map(([p, x]) => Object.fromEntries([["label", per(p)], ...labs.map((l, i) => ["u" + i, (x.rows || []).find((r) => r[0] === l)?.[1] ?? null]),
+        ["tot", x.total ?? null]]));
+      const ser = labs.map((l, i) => ({ name: l, key: "u" + i, type: "line" }));
+      if (!labs.length) ser.push({ name: "평균", key: "tot", type: "line" });
+      card(g, { title: "가동률", sub: "정기보고서 '생산설비' 표 · %", data: d, fmt: fmt.pct, series: ser });
+    }
+
+    // 최근 보고서의 관련 표 원본
+    if (b.T?.t?.length) {
+      const el = document.createElement("div");
+      el.className = "card wide biz-raw";
+      let sec = "";
+      el.innerHTML = `<h3>${esc(b.T.nm || "")} 원문 표</h3>
+        <div class="sub">주요 제품 · 원재료 및 생산설비 · 매출 및 수주상황 — <a href="https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${esc(b.T.rno)}" target="_blank" rel="noopener" style="color:var(--accent)">DART에서 보기</a></div>` +
+        b.T.t.map((t) => {
+          const h = t.s !== sec ? `<h4>${esc((sec = t.s))}</h4>` : "";
+          const [head, ...body] = t.r;
+          return `${h}${t.u ? `<div class="unit">단위: ${esc(t.u)}</div>` : ""}<div class="tbl-wrap"><table class="data"><thead><tr>${head.map((c) => `<th>${esc(c)}</th>`).join("")}</tr></thead>
+            <tbody>${body.map((r) => `<tr>${r.map((c) => `<td>${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>${t.n ? `<div class="note">${esc(t.n)}</div>` : ""}`;
+        }).join("");
+      g.appendChild(el);
+    }
   }
 
   async function showCompany(code, tab) {

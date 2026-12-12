@@ -43,6 +43,7 @@ SCHEMA = {
     "econ": ["group", "name", "code", "price", "chg", "at"],
     "signal": ["date", "code", "name", "type", "text", "v"],
     "company": ["code", "updated", "json"],      # 화면용 종목별 묶음(파생 데이터, 매일 다시 만든다)
+    "biz": ["code", "updated", "src", "json"],    # 사업정보(정기보고서 원문에서 뽑은 것) — src는 읽은 접수번호(쉼표)
     "screen": SCREEN_COLS,                       # 스크리너 지표 표(파생, 매일 다시 만든다)
 }
 
@@ -85,6 +86,13 @@ class LocalStore:
         new = {str(r[key]): r for r in rows}
         old = [r for r in self.read(tab) if str(r.get(key)) not in new]
         self.replace(tab, old + list(new.values()))
+
+    def read_cols(self, tab, n):
+        return [{k: r.get(k) for k in SCHEMA[tab][:n]} for r in self.read(tab)]
+
+    def read_where(self, tab, keys, key="code"):
+        keys = {str(k) for k in keys}
+        return [r for r in self.read(tab) if str(r.get(key)) in keys]
 
     def append(self, tab, rows):
         if not rows:
@@ -139,6 +147,31 @@ class SheetStore:
         if w.row_count > need:
             w.batch_clear([f"A{need + 1}:{_col(w.col_count)}{w.row_count}"])
             w.resize(rows=max(need, 2))
+
+    def read_cols(self, tab, n):
+        """앞 n개 열만 읽는다 — 큰 JSON 열을 건너뛰려고(biz 탭)."""
+        w = self.ws(tab)
+        vals = w.get(f"A1:{_col(n)}{max(w.row_count, 1)}")
+        if not vals:
+            return []
+        hdr = vals[0]
+        return [dict(zip(hdr, r)) for r in vals[1:] if any(r)]
+
+    def read_where(self, tab, keys, key="code"):
+        """key(A열)가 keys에 든 줄만 읽는다."""
+        w = self.ws(tab)
+        keys = {str(k) for k in keys}
+        where = [i for i, v in enumerate(w.col_values(1)[1:], start=2)
+                 if (str(v).zfill(6) if str(v).isdigit() else str(v)) in keys]
+        if not where:
+            return []
+        hdr = SCHEMA[tab]
+        last = _col(len(hdr))
+        out = []
+        for i in range(0, len(where), 100):
+            got = w.batch_get([f"A{j}:{last}{j}" for j in where[i:i + 100]])
+            out += [dict(zip(hdr, (g[0] if g else []))) for g in got]
+        return out
 
     MAX_REQ = 8_000_000   # 한 번에 보내는 글자 수 상한 (company JSON이 한 줄 수만 자)
 

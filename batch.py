@@ -24,7 +24,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 
-from butler import dart, insight, naver
+from butler import biz, dart, insight, naver
 from butler.build import build_all
 from butler.store import Meta, open_store
 
@@ -43,6 +43,7 @@ DART_Q_MINUTES = float(os.environ.get("DART_Q_MINUTES", "60"))
 # DART 응답이 느리다(첫 백필 실측: 다중회사 주요계정 한 번에 평균 25초) — 한 번에 하나씩 기다리면 시간이 다 간다.
 # 그래서 이만큼 동시에 부른다. 하루 호출 한도(20,000)는 그대로이고, 너무 늘리면 DART가 IP를 막을 수 있다.
 DART_WORKERS = int(os.environ.get("DART_WORKERS", "8"))
+BIZ_MINUTES = float(os.environ.get("BIZ_MINUTES", "60"))     # 사업정보(원문) 백필에 쓰는 시간 상한
 T0 = time.time()
 
 
@@ -487,6 +488,89 @@ def step_disclosure(st, meta, codes):
     print(f"disclosure: 새로 {len(new)}건, 보관 {len(rows)}건")
 
 
+def step_biz(st, meta, codes):
+    """사업정보 — 정기보고서 원문의 부문별 매출·수주잔고·가동률·관련 표 (butler/biz.py).
+    처음 보는 종목: 보고서 목록(1회) + 최근 8건 + 오래된 사업보고서 3건(3년 간격) 원문. 시총 큰 순, 시간·DART 몫 안에서.
+    이미 받은 종목: 공시 탭에 새로 뜬 정기보고서만 받는다(목록 호출 없음)."""
+    if not has_dart():
+        print("biz: DART_API_KEY 없음 — 건너뜀")
+        return
+    uni = [u for u in load_universe(st, codes) if u.get("corp_code")]
+    index = {str(r["code"]).zfill(6): str(r.get("src") or "") for r in st.read_cols("biz", 3)}
+    t0 = time.time()
+
+    # 1) 이미 받은 종목의 새 정기보고서 (공시 탭)
+    new = {}
+    for r in st.read("disclosure"):
+        c = str(r.get("code") or "").zfill(6)
+        rep = biz.parse_name(r.get("title"))
+        if rep and c in index and str(r["rcept_no"]) not in index[c].split(","):
+            new.setdefault(c, []).append({**rep, "rcept_no": str(r["rcept_no"])})
+    # 2) 처음 보는 종목 (시총 큰 순)
+    fresh = [u for u in uni if u["code"] not in index]
+    log(f"biz: 새 보고서 {sum(map(len, new.values()))}건({len(new)}사), 처음 받을 종목 {len(fresh)}사")
+
+    def one(job):
+        code, reps, prev = job
+        obj = prev or {"v": 1, "code": code}
+        if reps is None:                                   # 처음: 목록부터
+            reps = biz.want_reports(biz.report_list(job_cc[code]))
+            if not reps:
+                obj["src"] = obj.get("src") or {}
+                return code, obj
+        latest = max(r["period"] for r in reps)
+        for rep in sorted(reps, key=lambda r: r["period"]):
+            got = biz.parse_report(rep, with_tables=rep["period"] == latest)
+            if got is not None:
+                biz.merge(obj, rep, got)
+        return code, obj
+
+    job_cc = {u["code"]: u["corp_code"] for u in uni}
+    prev = {}
+    if new:
+        for r in st.read_where("biz", new.keys()):
+            try:
+                prev[str(r["code"]).zfill(6)] = json.loads(r["json"])
+            except (TypeError, ValueError, KeyError):
+                pass
+    jobs = [(c, reps, prev.get(c)) for c, reps in new.items() if c in job_cc] + [(u["code"], None, None) for u in fresh]
+    done = 0
+    for i in range(0, len(jobs), DART_WORKERS * 4):
+        if dart_stop() or time.time() - t0 > BIZ_MINUTES * 60:
+            log(f"biz: 시간·DART 몫이 다 돼 {done}/{len(jobs)}에서 멈춤 — 다음 실행이 이어 받는다")
+            break
+        results = par(one, jobs[i:i + DART_WORKERS * 4])
+        rows = []
+        for res in results:
+            if isinstance(res, tuple):
+                code, obj = res
+                rows.append({"code": code, "updated": now_str(), "src": ",".join(sorted(obj.get("src", {}))),
+                             "json": _biz_json(obj)})
+            elif isinstance(res, dart.RateLimited):
+                pass
+            else:
+                print(f"  ! biz {res!r}"[:200])
+        st.upsert("biz", rows)
+        done += len(rows)
+        try:
+            raise_limit(results)
+        except dart.RateLimited:
+            print("biz: 호출 한도 도달")
+            break
+        log(f"biz: {done}/{len(jobs)}사 저장")
+    print(f"biz: {done}사 (DART 누적 {dart.CALLS}회)")
+
+
+def _biz_json(obj):
+    """셀 한도(5만 자) 안으로 — 넘치면 표 원본부터 뒤에서 줄인다."""
+    s = json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
+    t = (obj.get("T") or {}).get("t") or []
+    while len(s) > 49000 and t:
+        t.pop()
+        s = json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
+    return s
+
+
 def step_research(st, meta, codes):
     old = st.read("research")
     pages = 3 if old else 12
@@ -549,7 +633,7 @@ def step_market(st, meta, codes):
 STEPS = {
     "universe": step_universe, "snapshot": step_snapshot, "prices": step_prices,
     "dart_q": step_dart_q, "dart_full": step_dart_full, "dart_emp": step_dart_emp,
-    "disclosure": step_disclosure, "research": step_research, "news": step_news,
+    "disclosure": step_disclosure, "biz": step_biz, "research": step_research, "news": step_news,
     "sector": step_sector, "market": step_market,
 }
 
