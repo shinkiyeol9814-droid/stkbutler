@@ -310,6 +310,8 @@ a.co { color: var(--accent); font-weight: 600; margin-right: 4px; }
 .comp td, .comp th { text-align: right; }
 .econ { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
 .econ table.data td:first-child { position: static; background: none; }
+.econ a.ext { color: inherit; text-decoration: none; }
+.econ a.ext:hover { color: var(--accent, inherit); text-decoration: underline; }
 .navgrp .nav a { padding-top: 7px; padding-bottom: 7px; }
 .catpick { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px 10px; margin-bottom: 14px; max-height: 380px; overflow: auto; }
 .catpick label { display: flex; gap: 6px; align-items: center; font-size: 13px; }

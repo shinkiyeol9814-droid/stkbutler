@@ -202,11 +202,30 @@ def _deadline(year, q):
 
 
 def step_dart_q(st, meta, codes):
+    if _dart_q(st, meta, codes):
+        # 다시 받은 줄이 있으면 (종목, 연도, 분기)마다 마지막 줄만 남긴다 — 시트 셀 한도 때문에 중복을 쌓지 않는다
+        rows = {}
+        for r in st.read("dart_q"):
+            rows[(str(r["code"]).zfill(6), str(r["year"]), str(r["q"]))] = r
+        st.replace("dart_q", list(rows.values()))
+        print(f"dart_q: 중복 정리 → {len(rows)}행")
+
+
+def _dart_q(st, meta, codes):
+    """반환: 이미 있던 줄을 다시 받았는지(중복 정리가 필요한지)."""
     if not has_dart():
         print("dart_q: DART_API_KEY 없음 — 건너뜀")
         return
     uni = [u for u in load_universe(st, codes) if u.get("corp_code")]
-    have = {(r["code"], r["year"], r["q"]) for r in st.read("dart_q")}
+    all_rows = st.read("dart_q")
+    if not meta.get("dart_q_np_fix"):
+        # 2026-12-12: 분기·반기 순이익 계정명을 못 읽어 np가 빈 행이 쌓였다 → 끝난 분기 표시를 지우고 한 번 다시 받는다
+        meta.set("dart_q_done", [])
+        meta.set("dart_q_np_fix", True)
+    # 순이익이 빈 행은 아직 안 받은 것으로 친다(다시 받으면 같은 (종목, 연도, 분기) 줄을 새 값으로 바꾼다)
+    have = {(r["code"], r["year"], r["q"]) for r in all_rows if r.get("np") not in (None, "")}
+    old_keys = {(r["code"], str(r["year"]), str(r["q"])) for r in all_rows}
+    refetched = False
     done = set(meta.get("dart_q_done", []))
     by_cc = {u["corp_code"]: u["code"] for u in uni}
     t = today()
@@ -232,6 +251,7 @@ def step_dart_q(st, meta, codes):
                     if isinstance(res, dict):
                         for cc, d in res.items():
                             rows.append({"code": by_cc[cc], "year": year, "q": q, **d})
+                            refetched |= (by_cc[cc], str(year), str(q)) in old_keys
                 raise_limit(results)
         except dart.RateLimited:
             print("dart_q: 호출 한도 도달")
@@ -249,8 +269,9 @@ def step_dart_q(st, meta, codes):
             why = "DART 몫을 다 써서" if dart_stop() else f"dart_q 시간 상한({DART_Q_MINUTES:.0f}분)이 지나"
             print(f"dart_q: {why} {key}에서 멈춤 — 다음 실행이 이어 받는다")
             print(f"dart_q: +{added}행 (DART {dart.CALLS}회)")
-            return
+            return refetched
     print(f"dart_q: +{added}행 (DART {dart.CALLS}회)")
+    return refetched
 
 
 # ---------------------------------------------------------------- 5. dart_full
@@ -538,9 +559,17 @@ def main():
         except Exception as e:              # 한 단계가 실패해도 다음 단계(특히 build)는 돈다
             print(f"!! {s} 실패: {e!r}")
         print(f"   {time.time() - t:.0f}초", flush=True)
-        meta.save()                         # 단계마다 진행 상태를 남긴다 (잡이 도중에 끊겨도)
+        save_meta(meta)                     # 단계마다 진행 상태를 남긴다 (잡이 도중에 끊겨도)
     meta.set("last_run", now_str())
-    meta.save()
+    save_meta(meta)
+
+
+def save_meta(meta):
+    """진행 상태 저장이 실패해도 다음 단계는 돈다 (2026-12-12: 셀 한도 초과로 배치가 build 전에 죽었다)."""
+    try:
+        meta.save()
+    except Exception as e:
+        print(f"!! meta 저장 실패: {e!r}")
 
 
 if __name__ == "__main__":

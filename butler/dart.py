@@ -10,6 +10,7 @@
 """
 import io
 import os
+import re
 import threading
 import time
 import zipfile
@@ -101,6 +102,13 @@ MAIN_ACCOUNTS = {
 }
 
 
+def _acct(nm):
+    """계정명 정규화 — 분기·반기 보고서는 '분기순이익(손실)'·'반기순이익(손실)'처럼 이름이 다르다.
+    (2026-12-12: 이걸 못 읽어 분기 순이익이 통째로 비어 PER·ROE·순이익률이 안 나왔다)"""
+    n = re.sub(r"\s|\(손실\)", "", nm or "")
+    return re.sub(r"^(분기|반기)순이익", "당기순이익", n)
+
+
 def multi_main(corp_list, year, q):
     """corp_list(최대 100)의 year년 q분기 보고서 주요계정.
     반환 {corp_code: {fs, revenue, op, np, ..., *_cum}} — 연결(CFS) 우선, 없으면 별도(OFS).
@@ -108,7 +116,7 @@ def multi_main(corp_list, year, q):
     rows = _get("fnlttMultiAcnt.json", corp_code=",".join(corp_list), bsns_year=str(year), reprt_code=REPRT[q])
     by = {}
     for r in rows if isinstance(rows, list) else []:
-        k = MAIN_ACCOUNTS.get((r.get("account_nm") or "").strip())
+        k = MAIN_ACCOUNTS.get(_acct(r.get("account_nm")))
         if not k:
             continue
         d = by.setdefault(r["corp_code"], {}).setdefault(r.get("fs_div"), {})

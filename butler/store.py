@@ -199,9 +199,20 @@ def open_store():
 class Meta:
     """진행 상태(백필 커서 등)를 meta 탭에 key/value로 둔다."""
 
+    PART = 40000      # 셀 하나 50,000자 한도 → 긴 값은 key#1, key#2 … 여러 줄로 나눠 둔다
+
     def __init__(self, store):
         self.store = store
-        self.d = {r["key"]: r["value"] for r in store.read("meta")}
+        self.d, parts = {}, {}
+        for r in store.read("meta"):
+            k, v = str(r["key"]), r["value"]
+            base, _, i = k.rpartition("#")
+            if base and i.isdigit():
+                parts.setdefault(base, {})[int(i)] = v
+            else:
+                self.d[k] = v
+        for base, p in parts.items():
+            self.d[base] = self.d.get(base, "") + "".join(p[i] for i in sorted(p))
 
     def get(self, k, default=None):
         v = self.d.get(k)
@@ -211,4 +222,9 @@ class Meta:
         self.d[k] = json.dumps(v, ensure_ascii=False)
 
     def save(self):
-        self.store.replace("meta", [{"key": k, "value": v} for k, v in sorted(self.d.items())])
+        rows = []
+        for k, v in sorted(self.d.items()):
+            chunks = [v[i:i + self.PART] for i in range(0, len(v), self.PART)] or [""]
+            rows.append({"key": k, "value": chunks[0]})
+            rows += [{"key": f"{k}#{i}", "value": c} for i, c in enumerate(chunks[1:], 1)]
+        self.store.replace("meta", rows)

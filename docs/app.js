@@ -204,6 +204,7 @@
     cap: (won) => fmt.eok(won / 1e8),
   };
   const div = (a, b) => (a == null || b == null || !b ? null : a / b);
+  const pct = (a, b) => { const v = div(a, b); return v == null ? null : v * 100; };   // 값이 없으면 0%가 아니라 빈칸
 
   // ------------------------------------------------------------------ 데이터 → 시계열
   const rows = (t) => (t?.d || []).map((r) => Object.fromEntries(t.k.map((k, i) => [k, r[i]])));
@@ -369,8 +370,7 @@
         note: d.fromNaver ? "DART 백필 전이라 네이버 요약재무(최근 몇 년)로 표시 중" : "" });
     },
     margin: (g, co) => {
-      const d = series(co).map((r) => ({ ...r, opm: div(r.op, r.revenue) * 100, npm: div(r.np, r.revenue) * 100 }))
-        .map((r) => ({ ...r, opm: r.revenue ? r.opm : null, npm: r.revenue ? r.npm : null }));
+      const d = series(co).map((r) => ({ ...r, opm: pct(r.op, r.revenue), npm: pct(r.np, r.revenue) }));
       card(g, { title: "이익률", sub: unitName(), data: d, fmt: fmt.pct, series: [
         { name: "영업이익률", key: "opm", type: "line" }, { name: "순이익률", key: "npm", type: "line" }] });
     },

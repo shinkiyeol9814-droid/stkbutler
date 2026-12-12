@@ -172,6 +172,12 @@
     // ---------------------------------------------------------------- 시장: 시장심리 + 지수 + 경제지표
     async function market() {
       const [rows, eco] = await Promise.all([load("market"), load("econ")]);
+      // 지표 이름 → 네이버 시장지표 상세(새 탭). 묶음 이름으로 네이버 분류를 정한다. 기준금리는 상세 화면이 없다.
+      const CAT = { "환율": "exchange", "국채 금리": "bond", "국내 금리": "domesticInterest",
+        "에너지": "energy", "금속": "metals", "해운 운임": "transport" };
+      const econLink = (e) => (e.code && CAT[e.group]
+        ? `<a class="ext" href="https://m.stock.naver.com/marketindex/${CAT[e.group]}/${encodeURIComponent(e.code)}" target="_blank" rel="noopener">${esc(e.name)}</a>`
+        : esc(e.name));
       if (!rows.length) return empty();
       const fgRows = rows.filter((r) => r.fg != null);
       const last = fgRows[fgRows.length - 1] || {};
@@ -198,7 +204,7 @@
           <div class="sub">코스피</div><div id="kc" style="height:180px"></div></section></div>
         <h3 class="sec-title" style="margin:20px 0 10px">경제지표</h3>
         <div class="econ">${[...new Set(eco.map((e) => e.group))].map((g) => `<section class="card"><h3>${esc(g)}</h3><table class="data"><tbody>
-          ${eco.filter((e) => e.group === g).map((e) => `<tr><td class="l">${esc(e.name)}</td><td>${fmt.n(e.price, 2)}</td><td class="${ud(e.chg)}">${sign(e.chg)}</td></tr>`).join("")}</tbody></table></section>`).join("")}</div>`;
+          ${eco.filter((e) => e.group === g).map((e) => `<tr><td class="l">${econLink(e)}</td><td>${fmt.n(e.price, 2)}</td><td class="${ud(e.chg)}">${sign(e.chg)}</td></tr>`).join("")}</tbody></table></section>`).join("")}</div>`;
       let c1 = null, c2 = null;
       const draw = () => {
         body.querySelectorAll("#fs button").forEach((b) => b.classList.toggle("on", +b.dataset.n === span));
