@@ -46,7 +46,7 @@
       years.set(+r.y, { ...o, y: +r.y, est: false, src: "DART",
         revenue: r.revenue ?? o.revenue, op: r.op ?? o.op, np: r.np_ctrl ?? r.np ?? o.np, equity: r.equity_ctrl ?? r.equity ?? o.equity });
     }
-    // 네이버 추정은 올해 한 해뿐이다 → 목표가를 낼 올해~+2년 줄을 빈칸으로 만들어 두고 직접 채우게 한다
+    // 추정은 컨센서스 3개년(올해~+2년)이 온다. 커버리지가 없는 종목은 빈 줄을 만들어 두고 직접 채우게 한다
     const y0 = new Date().getFullYear();
     for (let y = y0; y <= y0 + 2; y++) if (!years.has(y)) years.set(y, { y, est: true, src: "입력" });
     const fin = [...years.values()].sort((a, b) => a.y - b.y).slice(-13);   // 과거 10년 + 추정 3년

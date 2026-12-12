@@ -1,0 +1,35 @@
+name: Probe business info
+
+# 사업보고서 원문에서 사업부문·가동률·수주 표가 얼마나 뽑히는지 보는 시험(시트에 쓰지 않는다). 수동 실행만.
+on:
+  workflow_dispatch:
+    inputs:
+      codes:
+        description: "종목코드(쉼표)"
+        default: "005930,000660,009150,329180,010140,042660,012450,005380,051910,298040"
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Probe
+        env:
+          DART_API_KEY: ${{ secrets.DART_API_KEY }}
+          PYTHONUNBUFFERED: "1"
+        run: python tools/probe_biz.py "${{ inputs.codes }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: probe_biz
+          path: probe_biz/
+          retention-days: 7

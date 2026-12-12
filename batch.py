@@ -128,6 +128,11 @@ def step_snapshot(st, meta, codes):
                       [u["code"] for u in uni], workers=8)
     print(f"snapshot: 네이버 {len(uni)}종목 {time.time() - t:.0f}초")
 
+    # 추정치 3개년(올해~+2년) — 컨센서스가 있는(목표주가가 잡히는) 종목만
+    covered = [u["code"] for u, s in zip(uni, snaps) if s and s.get("target_price")]
+    cons = dict(zip(covered, naver.pmap(naver.consensus, covered, workers=8)))
+    print(f"snapshot: 추정치 3개년 {sum(1 for v in cons.values() if v)}/{len(covered)}종목")
+
     snap_rows, fin_rows, desc = [], [], {}
     for u, s, f in zip(uni, snaps, fins):
         if s:
@@ -136,15 +141,21 @@ def step_snapshot(st, meta, codes):
             snap_rows.append({**s, "market": u["market"], "price": u.get("price"), "chg": u.get("chg"),
                               "mktcap": u.get("mktcap"), "updated": now_str()})
         if f:
+            wise = cons.get(u["code"]) or []
             for freq, rows in (("Y", f[0]), ("Q", f[1])):
                 for r in rows:
+                    if freq == "Y" and r.get("est") and wise:      # 연간 추정은 3개년 쪽으로 바꾼다
+                        continue
                     fin_rows.append({"code": u["code"], "freq": freq, **r})
+            for r in wise:
+                fin_rows.append({"code": u["code"], "freq": "Y", **r})
     merge_replace(st, "snapshot", snap_rows, codes)
     merge_replace(st, "naver_fin", fin_rows, codes)
     if not codes:
         st.replace("universe", uni)
 
-    # 컨센서스 추정치 이력 — 주마다 첫 배치에서 한 줄씩 쌓는다(일별은 시트 한도를 넘는다). 3년 지난 건 지운다.
+    # 컨센서스 추정치 이력 — 주마다 첫 배치에서 올해·내년 추정을 한 줄씩 쌓는다(일별은 시트 한도를 넘는다).
+    # 2년 지난 건 지운다(종목 ~1,000 × 2개년 × 52주 × 8열 ≈ 연 80만 셀).
     iy, iw, _ = today().isocalendar()
     wk = f"{iy}-W{iw:02d}"
     if meta.get("cons_hist_week") != wk and not codes:
@@ -152,10 +163,10 @@ def step_snapshot(st, meta, codes):
         hist = [{"date": today().isoformat(), "code": r["code"], "period": r["period"], "revenue": r.get("revenue"),
                  "op": r.get("op"), "np": r.get("np"), "eps": r.get("eps"),
                  "target_price": snap_by.get(r["code"], {}).get("target_price")}
-                for r in fin_rows if r["freq"] == "Y" and r.get("est")]
+                for r in fin_rows if r["freq"] == "Y" and r.get("est") and int(str(r["period"])[:4]) <= today().year + 1]
         st.append("consensus_hist", hist)
         meta.set("cons_hist_week", wk)
-        cut = (today() - timedelta(days=3 * 365)).isoformat()
+        cut = (today() - timedelta(days=2 * 365)).isoformat()
         old = st.read("consensus_hist")
         keep = [r for r in old if str(r.get("date")) >= cut]
         if len(keep) < len(old):

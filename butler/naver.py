@@ -138,6 +138,36 @@ def finance(code, period="annual"):
     return [rows[c["key"]] for c in cols]
 
 
+# ---------------------------------------------------------------- 컨센서스 3개년 (네이버 종목분석 = WiseReport)
+WISE = "https://comp.wisereport.co.kr/company"
+WISE_KEYS = {"SALES": "revenue", "OP": "op", "NP": "np_ctrl", "EPS": "eps", "BPS": "bps", "PER": "per",
+             "PBR": "pbr", "ROE": "roe"}
+
+
+def consensus(code):
+    """연간 추정치(올해~+2년) [{period:'YYYYMM', est:True, revenue, op, np_ctrl, eps, ...}] — 억원.
+    네이버 모바일 API는 추정을 올해 한 해만 준다. 네이버 '종목분석' 화면이 쓰는 이 주소(encparam 불필요)는
+    3개년을 준다 — 사용자의 Stockapp 가치평가가 쓰던 곳(2026-12-12). 커버리지가 없는 종목은 빈 목록."""
+    url = (f"{WISE}/ajax/c1050001_data.aspx?flag=2&cmp_cd={code}&finGubun=MAIN&frq=0"
+           f"&sDT={time.strftime('%Y%m%d')}&chartType=svg")
+    r = _S.get(url, timeout=10, headers={**H, "Referer": f"{WISE}/c1050001.aspx?cmp_cd={code}"})
+    if r.status_code != 200:
+        raise RuntimeError(f"HTTP {r.status_code} wisereport {code}")
+    out = []
+    for row in (r.json() or {}).get("JsonData") or []:
+        ym = str(row.get("YYMM") or "")
+        if "(E)" not in ym:
+            continue
+        o = {"period": ym[:7].replace(".", ""), "est": True}
+        for k, v in WISE_KEYS.items():
+            o[v] = num(row.get(k))
+        if o["revenue"] is None and o["op"] is None and o["np_ctrl"] is None:
+            continue                                     # 커버리지 없는 해는 빈 줄로 온다
+        o["np"] = o["np_ctrl"]
+        out.append(o)
+    return out
+
+
 # ---------------------------------------------------------------- 월봉
 def monthly_candles(code, start="20150101", end="20991231"):
     """[{ym:'YYYYMM', close, high, low, volume, foreign_rate}] — 월 첫 거래일 기준 행."""

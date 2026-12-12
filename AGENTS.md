@@ -183,7 +183,7 @@ GitHub 자체 `schedule`은 믿을 수 없다 — 2026-12-10 18:00 UTC(03:00 KST
 
 ### 투자신호 (`butler/signals.py`)
 - **숫자로 확인되는 사실만.** "~할 수 있는가?" 같은 전망·해석·매수 권유 문구를 넣지 말 것(화면에도 '권유 아님' 안내).
-- 서프라이즈는 같은 분기의 마지막 컨센서스(consensus_hist, 주 1회 기록·3년 보관 — 2026-12-12 월 1회에서 바꿈) 영업이익과 실제 값의 차이 ±10% 이상.
+- 서프라이즈는 같은 분기의 마지막 컨센서스(consensus_hist, 주 1회·올해와 내년 추정·2년 보관 — 2026-12-12 월 1회에서 바꿈) 영업이익과 실제 값의 차이 ±10% 이상.
 
 ### 시장심리 지수 (`insight.fear_greed`)
 - 독자 지표(외부 지수를 베끼지 않는다). 구성 7개를 각각 최근 252거래일 백분위로 바꿔 평균, 3개 이상 있을 때만 값.
@@ -214,6 +214,11 @@ GitHub 자체 `schedule`은 믿을 수 없다 — 2026-12-10 18:00 UTC(03:00 KST
   (`/api/news/mainnews`는 HTML 오류 페이지를 준다). 링크 `n.news.naver.com/mnews/article/{officeId}/{articleId}`.
 - 외국인 순매수(오늘만) `m.stock.naver.com/api/index/KOSPI/trend`.
 - WiseReport(encparam) 스크래핑은 하지 않는다(자동화 정책상 막혔고, 10년 재무는 DART로 충분).
+- **예외 — 컨센서스 3개년:** 네이버 모바일 API는 추정을 올해 한 해만 준다. 사용자의 Stockapp 가치평가가 쓰던
+  `comp.wisereport.co.kr/company/ajax/c1050001_data.aspx?flag=2&cmp_cd={코드}&finGubun=MAIN&frq=0&sDT={YYYYMMDD}`
+  (Referer `…/c1050001.aspx?cmp_cd=`, encparam 불필요)가 실적 4년 + 추정 3년을 억원으로 준다(`naver.consensus`).
+  snapshot에서 목표주가가 있는 종목만 부르고, 연간 추정 행(naver_fin est)을 이것으로 바꾼다. NP는 지배순이익.
+  consensus_hist에는 올해·내년 추정만 넣는다(셀 한도).
 
 **DART** (`opendart.fss.or.kr`, 키 `DART_API_KEY`)
 - status `000` 정상, `013` 데이터 없음(→ 빈 목록), `020` 한도 초과(→ `RateLimited`).
@@ -240,7 +245,7 @@ GitHub 자체 `schedule`은 믿을 수 없다 — 2026-12-10 18:00 UTC(03:00 KST
   - 평가방식 PER(지배순이익)·POR(영업이익)·PBR(지배자본)·PEG(순이익 × 전년 대비 성장률%) × 목표배수 → 올해·+1·+2년 목표가.
   - 밴드 = 보이는 기간 월말 배수 중 5~95% 구간의 최소~최대 4단계, 평균, 현재. 연도 지표는 12/28에 찍고 직선으로 잇는다.
     지표가 처음 양수인 해 앞은 자른다(앞을 평평하게 복사하면 밴드가 거짓말을 한다). 주가 축은 주가·목표·평균·현재 선에 맞춘다.
-  - 연도: DART 연간 우선, 없으면 네이버. 추정은 네이버가 **올해 한 해만** 준다 → 올해~+2년 빈 줄을 만들어 사용자가 채운다.
+  - 연도: DART 연간 우선, 없으면 네이버. 추정은 컨센서스 3개년(올해~+2년, 아래 WiseReport 컨센서스). 커버리지가 없는 종목만 빈 줄을 만들어 사용자가 채운다.
     고친 값은 localStorage `stk:val:est:{코드}`(서버 저장 없음). 평가방식·배수·기간도 localStorage `stk:val:*`.
   - 주가는 월봉(일봉을 저장하지 않는다) + 현재가. **EV/EBITDA는 뺐다** — 감가상각비·순차입금이 시트에 없다.
 
