@@ -9,6 +9,7 @@ import json
 import os
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from butler import biz, dart  # noqa: E402
@@ -20,13 +21,24 @@ def main():
     codes = [c.strip() for c in (sys.argv[1] if len(sys.argv) > 1 else "005930").split(",") if c.strip()]
     os.makedirs(OUT, exist_ok=True)
     cm = dart.corp_codes()
-    for code in codes:
+    def run(code):
+        try:
+            one(code, cm)
+        except Exception as e:
+            print(f"{code}: 실패 {e!r}")
+    with ThreadPoolExecutor(max_workers=6) as ex:
+        list(ex.map(run, codes))
+    print(f"DART 호출 {dart.CALLS}회")
+
+
+def one(code, cm):
+    if True:
         t = time.time()
         cc = cm.get(code)
         if not cc:
             print(f"{code}: 고유번호 없음")
-            continue
-        reps = biz.want_reports(biz.report_list(cc))
+            return
+        reps = biz.want_reports(biz.report_list(cc), recent=1, anchors=1)     # 배치 1단계와 같은 범위
         obj = {"v": 1, "code": code}
         latest = max((r["period"] for r in reps), default="")
         for rep in sorted(reps, key=lambda r: r["period"]):
@@ -39,7 +51,6 @@ def main():
         print(f"{code}: 보고서 {len(reps)}건 · 부문매출 {sorted(seg)} {[n for n, _ in (seg[max(seg)] if seg else [])][:6]}"
               f" · 수주잔고 {len(obj.get('bl', {}))}기 · 가동률 {len(obj.get('ut', {}))}기 · 표 {len((obj.get('T') or {}).get('t', []))}개"
               f" · {len(s):,}자 · {time.time() - t:.0f}초")
-    print(f"DART 호출 {dart.CALLS}회")
 
 
 if __name__ == "__main__":

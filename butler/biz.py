@@ -348,6 +348,9 @@ def segments(txt, fy):
                     rows.append([f"{name} · {lead[-1][:24]}"[:48], vals])
                 else:
                     rows.append([name[:40], vals])
+            subt = [r for r in rows if r[0].endswith(" · 합계") or r[0].endswith(" · 소계")]
+            if len(subt) >= 2:                       # 부문마다 수출·내수·합계 줄이 있는 표 → 부문 합계만
+                rows = [[r[0].rsplit(" · ", 1)[0], r[1]] for r in subt] + [r for r in rows if r[0] == "합계"]
             if len(rows) >= 2:
                 return rows[:20]
     return None
@@ -417,6 +420,8 @@ def want_reports(reps, recent=8, anchors=3):
     pick = reps[:recent]
     annual = [r for r in reps if r["annual"]]
     if annual:
+        if annual[0] not in pick:                   # 최신 사업보고서는 늘 받는다(부문 매출 3개년)
+            pick.append(annual[0])
         fy = int(annual[0]["period"][:4])
         for k in range(1, anchors + 1):
             a = next((r for r in annual if int(r["period"][:4]) == fy - 3 * k), None)

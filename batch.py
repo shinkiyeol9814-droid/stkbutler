@@ -43,7 +43,8 @@ DART_Q_MINUTES = float(os.environ.get("DART_Q_MINUTES", "60"))
 # DART 응답이 느리다(첫 백필 실측: 다중회사 주요계정 한 번에 평균 25초) — 한 번에 하나씩 기다리면 시간이 다 간다.
 # 그래서 이만큼 동시에 부른다. 하루 호출 한도(20,000)는 그대로이고, 너무 늘리면 DART가 IP를 막을 수 있다.
 DART_WORKERS = int(os.environ.get("DART_WORKERS", "8"))
-BIZ_MINUTES = float(os.environ.get("BIZ_MINUTES", "60"))     # 사업정보(원문) 백필에 쓰는 시간 상한
+BIZ_MINUTES = float(os.environ.get("BIZ_MINUTES", "90"))     # 사업정보(원문) 백필에 쓰는 시간 상한
+BIZ_WORKERS = int(os.environ.get("BIZ_WORKERS", "12"))       # 원문은 한 건 30초 안팎 — 동시에 여러 종목
 T0 = time.time()
 
 
@@ -490,75 +491,83 @@ def step_disclosure(st, meta, codes):
 
 def step_biz(st, meta, codes):
     """사업정보 — 정기보고서 원문의 부문별 매출·수주잔고·가동률·관련 표 (butler/biz.py).
-    처음 보는 종목: 보고서 목록(1회) + 최근 8건 + 오래된 사업보고서 3건(3년 간격) 원문. 시총 큰 순, 시간·DART 몫 안에서.
-    이미 받은 종목: 공시 탭에 새로 뜬 정기보고서만 받는다(목록 호출 없음)."""
+    원문 한 건이 DART에서 30초 안팎 걸린다(2026-12-12 실측) → 두 단계로 나눠 시총 큰 순으로 채운다.
+      1단계: 보고서 목록 + 최신 보고서 + 최신·3년 전 사업보고서 (부문 매출 6년, 원문 표, 수주잔고·가동률 1~2점)
+      2단계: 1단계가 전 종목에 끝난 뒤 최근 8건 + 6·9년 전 사업보고서 (분기 추이, 부문 매출 12년)
+    이미 받은 종목의 새 정기보고서는 공시 탭에서 찾아 그것만 받는다(목록 호출 없음)."""
     if not has_dart():
         print("biz: DART_API_KEY 없음 — 건너뜀")
         return
     uni = [u for u in load_universe(st, codes) if u.get("corp_code")]
-    index = {str(r["code"]).zfill(6): str(r.get("src") or "") for r in st.read_cols("biz", 3)}
+    job_cc = {u["code"]: u["corp_code"] for u in uni}
+    index = {str(r["code"]).zfill(6): (str(r.get("src") or ""), int(r.get("lvl") or 0)) for r in st.read_cols("biz", 4)}
     t0 = time.time()
 
-    # 1) 이미 받은 종목의 새 정기보고서 (공시 탭)
-    new = {}
+    new = {}                                               # 이미 받은 종목의 새 정기보고서 (공시 탭)
     for r in st.read("disclosure"):
         c = str(r.get("code") or "").zfill(6)
         rep = biz.parse_name(r.get("title"))
-        if rep and c in index and str(r["rcept_no"]) not in index[c].split(","):
+        if rep and c in index and c in job_cc and str(r["rcept_no"]) not in index[c][0].split(","):
             new.setdefault(c, []).append({**rep, "rcept_no": str(r["rcept_no"])})
-    # 2) 처음 보는 종목 (시총 큰 순)
-    fresh = [u for u in uni if u["code"] not in index]
-    log(f"biz: 새 보고서 {sum(map(len, new.values()))}건({len(new)}사), 처음 받을 종목 {len(fresh)}사")
+    fresh = [u["code"] for u in uni if u["code"] not in index]
+    deeper = [u["code"] for u in uni if u["code"] in index and index[u["code"]][1] < 2] if not fresh else []
+    log(f"biz: 새 보고서 {sum(map(len, new.values()))}건({len(new)}사) · 1단계 남은 {len(fresh)}사 · 2단계 남은 {len(deeper)}사")
 
     def one(job):
-        code, reps, prev = job
+        code, reps, prev, lvl = job
         obj = prev or {"v": 1, "code": code}
-        if reps is None:                                   # 처음: 목록부터
-            reps = biz.want_reports(biz.report_list(job_cc[code]))
-            if not reps:
-                obj["src"] = obj.get("src") or {}
-                return code, obj
-        latest = max(r["period"] for r in reps)
+        if reps is None:                                   # 단계 수집: 목록부터
+            allr = biz.report_list(job_cc[code])
+            reps = biz.want_reports(allr, recent=1, anchors=1) if lvl == 1 else biz.want_reports(allr, recent=8, anchors=3)
+            reps = [r for r in reps if r["rcept_no"] not in obj.get("src", {})]
+        obj["lvl"] = max(obj.get("lvl", 0), lvl)
+        latest = max([r["period"] for r in reps] + [(obj.get("T") or {}).get("p", "")])
         for rep in sorted(reps, key=lambda r: r["period"]):
             got = biz.parse_report(rep, with_tables=rep["period"] == latest)
             if got is not None:
                 biz.merge(obj, rep, got)
+        obj.setdefault("src", {})
         return code, obj
 
-    job_cc = {u["code"]: u["corp_code"] for u in uni}
+    need_prev = set(new) | set(deeper)
     prev = {}
-    if new:
-        for r in st.read_where("biz", new.keys()):
+    for i in range(0, len(need_prev), 200):                # 큰 JSON은 필요한 종목만 읽는다
+        for r in st.read_where("biz", list(need_prev)[i:i + 200]):
             try:
                 prev[str(r["code"]).zfill(6)] = json.loads(r["json"])
             except (TypeError, ValueError, KeyError):
                 pass
-    jobs = [(c, reps, prev.get(c)) for c, reps in new.items() if c in job_cc] + [(u["code"], None, None) for u in fresh]
-    done = 0
-    for i in range(0, len(jobs), DART_WORKERS * 4):
+    jobs = ([(c, reps, prev.get(c), index[c][1]) for c, reps in new.items()]
+            + [(c, None, None, 1) for c in fresh] + [(c, None, prev.get(c), 2) for c in deeper])
+    done, step = 0, BIZ_WORKERS * 2
+    for i in range(0, len(jobs), step):
         if dart_stop() or time.time() - t0 > BIZ_MINUTES * 60:
             log(f"biz: 시간·DART 몫이 다 돼 {done}/{len(jobs)}에서 멈춤 — 다음 실행이 이어 받는다")
             break
-        results = par(one, jobs[i:i + DART_WORKERS * 4])
+        with ThreadPoolExecutor(max_workers=BIZ_WORKERS) as ex:
+            results = list(ex.map(lambda j: _safe(one, j), jobs[i:i + step]))
         rows = []
         for res in results:
             if isinstance(res, tuple):
                 code, obj = res
-                rows.append({"code": code, "updated": now_str(), "src": ",".join(sorted(obj.get("src", {}))),
-                             "json": _biz_json(obj)})
-            elif isinstance(res, dart.RateLimited):
-                pass
-            else:
+                rows.append({"code": code, "updated": now_str(), "lvl": obj.get("lvl", 0),
+                             "src": ",".join(sorted(obj.get("src", {}))), "json": _biz_json(obj)})
+            elif not isinstance(res, dart.RateLimited):
                 print(f"  ! biz {res!r}"[:200])
         st.upsert("biz", rows)
         done += len(rows)
-        try:
-            raise_limit(results)
-        except dart.RateLimited:
+        if any(isinstance(r, dart.RateLimited) for r in results):
             print("biz: 호출 한도 도달")
             break
         log(f"biz: {done}/{len(jobs)}사 저장")
     print(f"biz: {done}사 (DART 누적 {dart.CALLS}회)")
+
+
+def _safe(fn, x):
+    try:
+        return fn(x)
+    except Exception as e:
+        return e
 
 
 def _biz_json(obj):

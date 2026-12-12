@@ -94,14 +94,14 @@
       state.insight[params.tab] = { t: Date.now(), rows: out };
       return out;
     }
-    if (action === "biz") {                // 사업정보 — 종목당 한 줄(code, updated, src, json)
+    if (action === "biz") {                // 사업정보 — 종목당 한 줄(code, updated, lvl, src, json)
       if (!state.bizRows) {
         const col = await sheets("biz!A:A");
         state.bizRows = new Map(col.map((r, idx) => [pad(r[0] ?? ""), idx + 1]));
       }
       const row = state.bizRows.get(params.code);
       if (!row) return null;
-      const v = await sheets(`biz!D${row}`);
+      const v = await sheets(`biz!E${row}`);
       return v[0]?.[0] ? JSON.parse(v[0][0]) : null;
     }
     if (action === "company") {

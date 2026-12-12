@@ -43,7 +43,7 @@ SCHEMA = {
     "econ": ["group", "name", "code", "price", "chg", "at"],
     "signal": ["date", "code", "name", "type", "text", "v"],
     "company": ["code", "updated", "json"],      # 화면용 종목별 묶음(파생 데이터, 매일 다시 만든다)
-    "biz": ["code", "updated", "src", "json"],    # 사업정보(정기보고서 원문에서 뽑은 것) — src는 읽은 접수번호(쉼표)
+    "biz": ["code", "updated", "lvl", "src", "json"],   # 사업정보(정기보고서 원문) — lvl 수집 단계, src 읽은 접수번호(쉼표)
     "screen": SCREEN_COLS,                       # 스크리너 지표 표(파생, 매일 다시 만든다)
 }
 
