@@ -6,6 +6,7 @@
 결과 JSON은 화면이 읽는 biz 탭 json 열과 같은 모양이라 docs/local/에 두면 ?local로 화면을 확인할 수 있다.
 """
 import json
+import re
 import os
 import sys
 import time
@@ -50,6 +51,11 @@ def one(code, cm):
             fa = dart.full_annual(cc, int(ann[:4])).get(int(ann[:4]), {})
             miss = sorted(set(dart.FULL_IDS.values()) - set(fa))
             print(f"{code}: 전체 재무제표 {ann[:4]} {len(fa) - 2}개 항목 · 없음 {miss}")
+            if os.environ.get("DUMP_ACCT"):     # 계정 ID 찾기용
+                kw = re.compile(os.environ["DUMP_ACCT"])
+                for r in dart._get("fnlttSinglAcntAll.json", corp_code=cc, bsns_year=ann[:4], reprt_code="11011", fs_div="CFS") or []:
+                    if kw.search(r.get("account_nm", "")):
+                        print(f"  ACCT {code} {r.get('sj_div')} {r.get('account_id')} | {r.get('account_nm')} | {r.get('thstrm_amount')}")
         if ann:
             obj["subs"] = {"y": ann[:4], "r": biz.subsidiaries(cc, int(ann[:4]))}
         s = json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
