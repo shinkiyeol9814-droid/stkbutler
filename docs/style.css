@@ -115,6 +115,13 @@ button { font: inherit; cursor: pointer; }
 .tabs { display: flex; gap: 6px; padding: 12px 24px 0; flex-wrap: wrap; }
 .tab { border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 6px 14px; color: var(--text2); }
 .tab.on { background: var(--accent-soft); border-color: transparent; color: var(--accent); font-weight: 600; }
+.subtabs { display: flex; gap: 18px; padding: 14px 24px 0; border-bottom: 1px solid var(--line); margin: 0 24px; padding-left: 0; padding-right: 0; flex-wrap: wrap; }
+.subtabs a { padding: 6px 2px 10px; color: var(--text2); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.subtabs a.on { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+table.stmt td:first-child { white-space: nowrap; text-align: left; }
+table.stmt tr.lv0 td { font-weight: 600; }
+table.stmt tr.lv1 td:first-child { padding-left: 20px; color: var(--text2); }
+table.stmt tr.lv2 td:first-child { padding-left: 36px; color: var(--muted); }
 
 .ctrl { display: flex; gap: 10px; padding: 12px 24px; align-items: center; flex-wrap: wrap; }
 .seg { display: inline-flex; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 2px; }

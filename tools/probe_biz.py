@@ -38,7 +38,7 @@ def one(code, cm):
         if not cc:
             print(f"{code}: 고유번호 없음")
             return
-        reps = biz.want_reports(biz.report_list(cc), recent=4, anchors=1)     # 1단계 + 분기 몇 개(누적 → 분기 확인용)
+        reps = biz.want_reports(biz.report_list(cc), recent=5, anchors=1)     # 배치 1단계와 같은 범위
         obj = {"v": 1, "code": code}
         latest = max((r["period"] for r in reps), default="")
         for rep in sorted(reps, key=lambda r: r["period"]):
@@ -46,6 +46,10 @@ def one(code, cm):
             if got is not None:
                 biz.merge(obj, rep, got)
         ann = max((r["period"] for r in reps if r["annual"]), default="")
+        if ann:                       # 늘린 전체 재무제표 항목이 잡히는지 (FULL_IDS)
+            fa = dart.full_annual(cc, int(ann[:4])).get(int(ann[:4]), {})
+            miss = sorted(set(dart.FULL_IDS.values()) - set(fa))
+            print(f"{code}: 전체 재무제표 {ann[:4]} {len(fa) - 2}개 항목 · 없음 {miss}")
         if ann:
             obj["subs"] = {"y": ann[:4], "r": biz.subsidiaries(cc, int(ann[:4]))}
         s = json.dumps(obj, ensure_ascii=False, separators=(",", ":"))

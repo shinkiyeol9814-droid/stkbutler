@@ -24,7 +24,10 @@ SCHEMA = {
     "dart_q": ["code", "year", "q", "fs", "revenue", "op", "np", "revenue_cum", "op_cum", "np_cum",
                "assets", "liabilities", "equity", "cur_assets", "cur_liab", "retained"],
     "dart_y": ["code", "year", "fs", "revenue", "cogs", "sga", "op", "np", "np_ctrl", "assets", "liabilities",
-               "equity", "equity_ctrl", "cash", "cfo", "cfi", "cff", "capex", "div_paid", "buyback"],
+               "equity", "equity_ctrl", "cash", "cfo", "cfi", "cff", "capex", "div_paid", "buyback",
+               "fv", "gp", "fin_inc", "fin_cost", "pretax", "tax", "cur_assets", "st_fin", "recv", "inv",
+               "ncur_assets", "ppe", "intang", "cur_liab", "ncur_liab", "borrow_st", "borrow_cl", "bonds",
+               "borrow_lt", "retained", "dep", "amort", "capex_int"],      # fv 뒤는 2026-12-12 추가
     "dividend": ["code", "year", "dps", "payout", "yield", "total"],
     "price_m": ["code", "ym", "close", "high", "low", "volume", "foreign_rate"],
     "company_info": ["code", "corp_name", "ceo", "est_dt", "homepage", "address", "induty_code", "acc_mt",
@@ -117,6 +120,7 @@ class SheetStore:
         self.gc = gspread.service_account_from_dict(info)
         self.sh = self.gc.open_by_key(_env("SHEET_ID"))
         self._ws = {w.title: w for w in self.sh.worksheets()}
+        self._hdr_ok = set()
 
     def ws(self, tab):
         if tab not in self._ws:
@@ -124,7 +128,18 @@ class SheetStore:
             w = self.sh.add_worksheet(title=tab, rows=2, cols=len(hdr))
             w.update([hdr], "A1")
             self._ws[tab] = w
-        return self._ws[tab]
+            self._hdr_ok.add(tab)
+        w = self._ws[tab]
+        if tab not in self._hdr_ok:          # SCHEMA 뒤에 열을 늘렸으면 머리 줄을 맞춘다(옛 줄의 새 열은 빈칸)
+            self._hdr_ok.add(tab)
+            hdr = SCHEMA.get(tab)
+            if hdr:
+                cur = w.row_values(1)
+                if cur != hdr and hdr[:len(cur)] == cur:
+                    if w.col_count < len(hdr):
+                        w.resize(cols=len(hdr))
+                    w.update([hdr], "A1")
+        return w
 
     def read(self, tab):
         vals = self.ws(tab).get_all_values()

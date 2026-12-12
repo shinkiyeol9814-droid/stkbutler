@@ -149,7 +149,36 @@ FULL_IDS = {
     "ifrs-full_PurchaseOfPropertyPlantAndEquipment": "capex",
     "ifrs-full_DividendsPaidClassifiedAsFinancingActivities": "div_paid",
     "ifrs-full_PaymentsToAcquireOrRedeemEntitysShares": "buyback",
+    # 2026-12-12 추가 (fv=2) — 손익·재무상태·현금흐름 표와 안정성·효율성 지표용
+    "ifrs-full_GrossProfit": "gp",
+    "ifrs-full_FinanceIncome": "fin_inc",
+    "ifrs-full_FinanceCosts": "fin_cost",
+    "ifrs-full_ProfitLossBeforeTax": "pretax",
+    "ifrs-full_IncomeTaxExpenseContinuingOperations": "tax",
+    "ifrs-full_CurrentAssets": "cur_assets",
+    "dart_ShortTermDepositsNotClassifiedAsCashEquivalents": "st_fin",
+    "ifrs-full_CurrentTradeReceivables": "recv",
+    "dart_ShortTermTradeReceivable": "recv",
+    "ifrs-full_TradeAndOtherCurrentReceivables": "recv",
+    "ifrs-full_Inventories": "inv",
+    "ifrs-full_NoncurrentAssets": "ncur_assets",
+    "ifrs-full_PropertyPlantAndEquipment": "ppe",
+    "ifrs-full_IntangibleAssetsOtherThanGoodwill": "intang",
+    "ifrs-full_CurrentLiabilities": "cur_liab",
+    "ifrs-full_NoncurrentLiabilities": "ncur_liab",
+    "ifrs-full_ShorttermBorrowings": "borrow_st",
+    "ifrs-full_CurrentPortionOfLongtermBorrowings": "borrow_cl",
+    "dart_BondsIssued": "bonds",
+    "dart_LongTermBorrowingsGross": "borrow_lt",
+    "ifrs-full_LongtermBorrowings": "borrow_lt",
+    "ifrs-full_RetainedEarnings": "retained",
+    "ifrs-full_AdjustmentsForDepreciationExpense": "dep",
+    "ifrs-full_DepreciationExpense": "dep",
+    "ifrs-full_AdjustmentsForAmortisationExpense": "amort",
+    "ifrs-full_AmortisationExpense": "amort",
+    "ifrs-full_PurchaseOfIntangibleAssets": "capex_int",
 }
+FULL_VER = 2      # FULL_IDS를 늘리면 올린다 — dart_y의 fv가 낮은 줄은 다시 받는다
 
 
 def full_annual(corp_code, year, fs="CFS"):
@@ -158,7 +187,7 @@ def full_annual(corp_code, year, fs="CFS"):
                 reprt_code="11011", fs_div=fs)
     if not rows and fs == "CFS":
         return full_annual(corp_code, year, "OFS")
-    out = {year: {"fs": fs}, year - 1: {"fs": fs}, year - 2: {"fs": fs}}
+    out = {year: {"fs": fs, "fv": FULL_VER}, year - 1: {"fs": fs, "fv": FULL_VER}, year - 2: {"fs": fs, "fv": FULL_VER}}
     for r in rows if isinstance(rows, list) else []:
         k = FULL_IDS.get(r.get("account_id"))
         if not k:
@@ -167,7 +196,7 @@ def full_annual(corp_code, year, fs="CFS"):
             v = amt(r.get(col))
             if v is not None and k not in out[y]:      # 같은 id가 여러 번 나오면 첫 번째(합계 행)
                 out[y][k] = v
-    return {y: d for y, d in out.items() if len(d) > 1}
+    return {y: d for y, d in out.items() if len(d) > 2}
 
 
 # ---------------------------------------------------------------- 배당 (사업보고서, 3개년)

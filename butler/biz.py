@@ -452,7 +452,14 @@ _REGION = re.compile(r"^(국내|한국|대한민국|내수|수출|해외|미국|
 def regions(txt):
     """{"cur": [[지역, 억원]]} | None — 주석의 지역별 매출 표(첫 열에 지역 이름이 2개 이상, 기간 열에서 누적 우선)."""
     m = re.search(r"<TITLE[^>]*>[^<]*(연결\s*)?재무제표\s*주석", txt)
-    start = m.start() if m else 0
+    for start in ([m.start()] if m else []) + [0]:     # 주석에 없으면 사업의 내용(매출 실적 표)에서
+        got = _regions_from(txt, start)
+        if got:
+            return got
+    return None
+
+
+def _regions_from(txt, start):
     for tm in _TABLE.finditer(txt, start):
         block = tm.group(0)
         head = _txt(block)[:1500]

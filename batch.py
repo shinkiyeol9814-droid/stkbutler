@@ -305,7 +305,12 @@ def step_dart_full(st, meta, codes):
         print("dart_full: DART_API_KEY 없음 — 건너뜀")
         return
     uni = [u for u in load_universe(st, codes) if u.get("corp_code")]   # 시총 큰 순
-    have_y = {(r["code"], r["year"]) for r in st.read("dart_y")}
+    old_y = st.read("dart_y")
+    # 항목을 늘린 뒤(fv) 옛 줄은 없는 것으로 본다 → 다시 받아 붙이고, 끝에 (종목, 연도)마다 마지막 줄만 남긴다
+    have_y = {(r["code"], r["year"]) for r in old_y if int(float(r.get("fv") or 0)) >= dart.FULL_VER}
+    stale = len({(r["code"], r["year"]) for r in old_y}) - len(have_y)
+    if stale:
+        log(f"dart_full: 항목이 늘어 다시 받을 연도 {stale}개(종목×연도)")
     have_d = {(r["code"], r["year"]) for r in st.read("dividend")}
     info = {r["code"]: r for r in st.read("company_info")}
     empty = set(meta.get("dart_full_empty", []))
@@ -399,6 +404,15 @@ def step_dart_full(st, meta, codes):
     finally:
         mark = -1                    # 마지막엔 company_info도 꼭 쓴다
         flush()
+        if stale and n_y:            # 다시 받은 연도가 있으면 옛 줄을 지운다(같은 종목·연도는 마지막 줄)
+            try:
+                last = {}
+                for r in st.read("dart_y"):
+                    last[(r["code"], r["year"])] = r
+                st.replace("dart_y", list(last.values()))
+                log(f"dart_full: 옛 줄 정리 → {len(last)}줄")
+            except Exception as e:
+                log(f"dart_full: 옛 줄 정리 실패 {e!r}")
         if not codes:
             partial_build()
     print(f"dart_full: 재무 +{n_y} 배당 +{n_d} (DART 누적 {dart.CALLS}회)")
@@ -519,7 +533,7 @@ def step_biz(st, meta, codes):
         obj = prev or {"v": 1, "code": code}
         if reps is None:                                   # 단계 수집: 목록부터
             allr = biz.report_list(job_cc[code])
-            reps = biz.want_reports(allr, recent=1, anchors=1) if lvl == 1 else biz.want_reports(allr, recent=8, anchors=3)
+            reps = biz.want_reports(allr, recent=5, anchors=1) if lvl == 1 else biz.want_reports(allr, recent=12, anchors=3)
             reps = [r for r in reps if r["rcept_no"] not in (obj.get("src") or {}) or obj.get("ver", 0) < biz.VER]
         if obj.get("ver", 0) < biz.VER and obj.get("src"):     # 해석이 바뀐 뒤 처음 — 원문을 다시 읽는다
             obj = {"v": 1, "code": code}

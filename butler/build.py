@@ -76,7 +76,10 @@ def quarters(rows):
 
 # ---------------------------------------------------------------- 연간 (전체 재무제표 + 주요계정 + 배당)
 Y_KEYS = ["revenue", "cogs", "sga", "op", "np", "np_ctrl", "assets", "liabilities", "equity", "equity_ctrl",
-          "cash", "cfo", "cfi", "cff", "capex", "div_paid", "buyback"]
+          "cash", "cfo", "cfi", "cff", "capex", "div_paid", "buyback",
+          "gp", "fin_inc", "fin_cost", "pretax", "tax", "cur_assets", "st_fin", "recv", "inv", "ncur_assets", "ppe",
+          "intang", "cur_liab", "ncur_liab", "borrow_st", "borrow_cl", "bonds", "borrow_lt", "retained", "dep",
+          "amort", "capex_int"]
 
 
 def years(full, main_q, divs):
@@ -119,7 +122,8 @@ def build_one(code, uni, snap, info, fin, dq, dy, dv, px, ch, emp=()):
         "P": [[r["ym"], f(r["close"]), f(r.get("foreign_rate"))] for r in sorted(px, key=lambda r: r["ym"])],
         "CH": [[r["date"], r["period"], f(r.get("op")), f(r.get("eps")), f(r.get("target_price"))]
                for r in ch],
-        "E": [[int(r["year"]), f(r.get("emp")), f(r.get("emp_f")), f(r.get("salary_avg")), f(r.get("execs"))]
+        "E": [[int(r["year"]), f(r.get("emp")), f(r.get("emp_f")),
+               None if f(r.get("salary_avg")) is None else round(f(r["salary_avg"]) / 1e4), f(r.get("execs"))]   # 평균급여 만원
               for r in sorted(emp, key=lambda r: str(r["year"]))],      # 직원·임원 (DART 사업보고서)
     }
     s = json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
