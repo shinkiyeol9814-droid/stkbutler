@@ -44,7 +44,8 @@ DART_Q_MINUTES = float(os.environ.get("DART_Q_MINUTES", "60"))
 # 그래서 이만큼 동시에 부른다. 하루 호출 한도(20,000)는 그대로이고, 너무 늘리면 DART가 IP를 막을 수 있다.
 DART_WORKERS = int(os.environ.get("DART_WORKERS", "8"))
 BIZ_MINUTES = float(os.environ.get("BIZ_MINUTES", "90"))     # 사업정보(원문) 백필에 쓰는 시간 상한
-BIZ_WORKERS = int(os.environ.get("BIZ_WORKERS", "12"))       # 원문은 한 건 30초 안팎 — 동시에 여러 종목
+BIZ_WORKERS = int(os.environ.get("BIZ_WORKERS", "12"))       # 원문은 한 건 수 초~30초 — 동시에 여러 종목
+BIZ_CALLS = int(os.environ.get("BIZ_CALLS", "4000"))         # 하루 DART 몫 중 사업정보 몫(dart_full 백필에 다 먹히지 않게)
 T0 = time.time()
 
 
@@ -501,7 +502,7 @@ def step_biz(st, meta, codes):
     uni = [u for u in load_universe(st, codes) if u.get("corp_code")]
     job_cc = {u["code"]: u["corp_code"] for u in uni}
     index = {str(r["code"]).zfill(6): (str(r.get("src") or ""), int(r.get("lvl") or 0)) for r in st.read_cols("biz", 4)}
-    t0 = time.time()
+    t0, c0 = time.time(), dart.CALLS
 
     new = {}                                               # 이미 받은 종목의 새 정기보고서 (공시 탭)
     for r in st.read("disclosure"):
@@ -541,7 +542,7 @@ def step_biz(st, meta, codes):
             + [(c, None, None, 1) for c in fresh] + [(c, None, prev.get(c), 2) for c in deeper])
     done, step = 0, BIZ_WORKERS * 2
     for i in range(0, len(jobs), step):
-        if dart_stop() or time.time() - t0 > BIZ_MINUTES * 60:
+        if dart_stop() or time.time() - t0 > BIZ_MINUTES * 60 or dart.CALLS - c0 > BIZ_CALLS:
             log(f"biz: 시간·DART 몫이 다 돼 {done}/{len(jobs)}에서 멈춤 — 다음 실행이 이어 받는다")
             break
         with ThreadPoolExecutor(max_workers=BIZ_WORKERS) as ex:
@@ -641,8 +642,8 @@ def step_market(st, meta, codes):
 # ---------------------------------------------------------------- main
 STEPS = {
     "universe": step_universe, "snapshot": step_snapshot, "prices": step_prices,
-    "dart_q": step_dart_q, "dart_full": step_dart_full, "dart_emp": step_dart_emp,
-    "disclosure": step_disclosure, "biz": step_biz, "research": step_research, "news": step_news,
+    "dart_q": step_dart_q, "biz": step_biz, "dart_full": step_dart_full, "dart_emp": step_dart_emp,
+    "disclosure": step_disclosure, "research": step_research, "news": step_news,
     "sector": step_sector, "market": step_market,
 }
 
