@@ -74,7 +74,9 @@ AI 코딩 에이전트(Claude Code 등)를 위한 프로젝트 가이드. 코드
 | `butler/build.py` | 원본 탭 → 종목별 JSON(`company` 탭) + 스크리너 표(`screen`) + 투자신호(`signal`) |
 | `butler/screen.py` | 스크리너 지표 계산. **`COLS`가 screen 탭 헤더** |
 | `butler/signals.py` | 투자신호 규칙 |
+| `butler/biz.py` | 사업정보: 정기보고서 원문(document.xml)에서 부문별 매출·수주잔고·가동률·관련 표. 수주잔고·가동률 해석은 사용자의 Stockapp `dart_fin.py`를 옮김 |
 | `butler/insight.py` | 공시·리포트·뉴스·업종·지수·환율·경제지표 수집, 시장심리 지수 계산 |
+| `tools/probe_biz.py` | 사업정보 수집 시험(`probe.yml`, 시트에 안 씀) — 결과 JSON을 docs/local에 두면 화면 확인 |
 | `tools/export_local.py` | local_db → docs/local/*.json (로그인 없는 로컬 미리보기용) |
 | `docs/index.html` | 로그인 화면 + 앱 틀(사이드바 메뉴 3묶음) |
 | `docs/app.js` | 데이터 계층(Sheets API), 로그인(GIS 토큰), 라우터, 기업 화면(탭·카드·차트), 검색, 테마, 버전 이력 |
@@ -110,7 +112,7 @@ AI 코딩 에이전트(Claude Code 등)를 위한 프로젝트 가이드. 코드
 ## 배치 단계와 시각
 
 `batch.py --steps all` 순서: universe → snapshot → prices → dart_q → dart_full → dart_emp → disclosure → research
-→ news → sector → market → build.
+→ news → sector → market → build. (disclosure 다음에 biz)
 
 | 단계 | 하는 일 | 증분 규칙 |
 |---|---|---|
@@ -121,6 +123,7 @@ AI 코딩 에이전트(Claude Code 등)를 위한 프로젝트 가이드. 코드
 | dart_full | 사업보고서 전체 재무제표·배당·기업개요·주식수 | 앵커 연도(fy, fy−3, …)만 부른다 — 한 번에 3개년이 온다. 시총 큰 순 |
 | dart_emp | 직원·임원 현황(최근 두 해) | 없는 것만. 남은 DART 몫으로 |
 | disclosure | 상장사 공시(코스피 Y·코스닥 K) | 마지막 날짜 하루 전부터 다시 받아 합침. 30일 보관 |
+| biz | 사업정보(정기보고서 원문) → `biz` 탭 (code, updated, lvl, src, json) | 1단계(목록+최신 보고서+최신·3년 전 사업보고서) 전 종목 → 2단계(최근 8건+6·9년 전). 이미 받은 종목은 공시 탭의 새 정기보고서만. `BIZ_MINUTES`(90)·`BIZ_WORKERS`(12) |
 | research / news | 증권사 리포트 / 증시 주요 뉴스 | 합쳐서 90일 / 3일 보관 |
 | sector | 네이버 업종 79개 + 소속 종목, 기간 수익률 | 매번 교체 |
 | market | 코스피·코스닥·원/달러 일별, 시장 폭, 외국인, 시장심리 | 첫 실행 2015년부터, 이후 최근 40일만 다시 받아 합침 |
@@ -173,6 +176,14 @@ GitHub 자체 `schedule`은 믿을 수 없다 — 2026-12-10 18:00 UTC(03:00 KST
   넘치면 사업 설명과 컨센서스 이력부터 줄인다(`MAX_CELL`).
 - 시트 전체 한도 1,000만 셀. 지금 약 650만 셀(price_m이 가장 큼). 새 탭은 보관 기간을 꼭 둘 것.
 - 종목코드는 시트에서 숫자로 읽힐 수 있다 → 프런트는 `pad()`로 6자리를 맞춘다. 코드 열은 문자열로 다룰 것.
+
+### 사업정보 (`biz` 탭, 2026-12-12)
+- 원문 한 건이 DART에서 **30초 안팎**(압축 400KB, 펼치면 6~10MB) — 그래서 단계로 나눠 시총 큰 순으로 며칠에 걸쳐 채운다.
+  원문은 저장하지 않고 뽑은 것만 종목당 한 줄 JSON(≤49,000자, 넘치면 원문 표부터 줄임). src 열에 읽은 접수번호 — 같은 원문은 다시 받지 않는다.
+- 배치는 큰 json 열을 통째로 읽지 않는다: `read_cols("biz", 4)`로 앞 열만, 바꿀 종목만 `read_where`.
+- 부문별 매출: 사업보고서 '매출 및 수주상황'(없으면 '주요 제품')에서 기간 열(제N기·연도·당기/전기)이 2개 이상인 첫 표.
+  제N기는 보고서 연도부터 거꾸로 매긴다. 부문 간 내부거래 포함(회사가 그렇게 적는다). 영업이익은 이 장에 없어 아직 없다.
+- 수주잔고: '기초' 열을 잡으면 추이가 일직선 → 기말 열. 합계 행 오타는 개별 합으로 대신(Stockapp에서 겪은 것들).
 
 ### 스크리너 (`screen` 탭)
 - **키 이름은 세 곳이 같아야 한다:** `butler/screen.py`의 `COLS`·`row()`, `docs/screener.js`의 `M`. 하나만 바꾸면 필터가 조용히 빈다.

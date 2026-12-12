@@ -309,6 +309,11 @@ def _col_year(label, i, fy):
     return fy - i
 
 
+def _name(x):
+    """'해 양플 랜 트' '합 계' 처럼 글자 사이에 낀 공백을 뺀다('DX 부문'은 그대로)."""
+    return re.sub(r"(?<=[가-힣])\s+(?=[가-힣])", "", x.strip())
+
+
 def segments(txt, fy):
     """사업보고서 → {name: {year: 억원}} 의 순서 있는 목록 [[이름, {연도: 값}]], 합계 행은 '합계'로."""
     secs = sections(txt)
@@ -333,7 +338,7 @@ def segments(txt, fy):
             cand = []
             for r in g[hi + 1:]:
                 vals = {years[c]: round(num(r[c]) * mult / 1e8, 1) for c in pcols if c < len(r) and num(r[c]) is not None}
-                lead = [x.strip() for x in r[:pcols[0]] if x.strip() and num(x) is None]
+                lead = [_name(x) for x in r[:pcols[0]] if x.strip() and num(x) is None]
                 if vals and lead:
                     cand.append((lead, vals))
             count = {}
@@ -350,7 +355,11 @@ def segments(txt, fy):
                     rows.append([name[:40], vals])
             subt = [r for r in rows if r[0].endswith(" · 합계") or r[0].endswith(" · 소계")]
             if len(subt) >= 2:                       # 부문마다 수출·내수·합계 줄이 있는 표 → 부문 합계만
-                rows = [[r[0].rsplit(" · ", 1)[0], r[1]] for r in subt] + [r for r in rows if r[0] == "합계"]
+                tot = [r for r in rows if r[0] == "합계"]
+                rows = [[r[0].rsplit(" · ", 1)[0], r[1]] for r in subt] + tot[-1:]
+            tot = [r for r in rows if r[0] == "합계"]
+            if len(tot) > 1:                          # 합계가 수출·내수·합계로 여러 줄이면 마지막 줄만
+                rows = [r for r in rows if r[0] != "합계"] + tot[-1:]
             if len(rows) >= 2:
                 return rows[:20]
     return None
