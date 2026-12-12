@@ -146,8 +146,10 @@ FULL_IDS = {
     "ifrs-full_CashFlowsFromUsedInOperatingActivities": "cfo",
     "ifrs-full_CashFlowsFromUsedInInvestingActivities": "cfi",
     "ifrs-full_CashFlowsFromUsedInFinancingActivities": "cff",
+    "ifrs-full_PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities": "capex",   # 실측 ID (2026-12-12)
     "ifrs-full_PurchaseOfPropertyPlantAndEquipment": "capex",
     "ifrs-full_DividendsPaidClassifiedAsFinancingActivities": "div_paid",
+    "dart_AcquisitionOfTreasuryShares": "buyback",                 # 현금흐름표 '자기주식의 취득'
     "ifrs-full_PaymentsToAcquireOrRedeemEntitysShares": "buyback",
     # 2026-12-12 추가 (fv=2) — 손익·재무상태·현금흐름 표와 안정성·효율성 지표용
     "ifrs-full_GrossProfit": "gp",
@@ -156,7 +158,9 @@ FULL_IDS = {
     "ifrs-full_ProfitLossBeforeTax": "pretax",
     "ifrs-full_IncomeTaxExpenseContinuingOperations": "tax",
     "ifrs-full_CurrentAssets": "cur_assets",
+    "ifrs-full_ShorttermDepositsNotClassifiedAsCashEquivalents": "st_fin",
     "dart_ShortTermDepositsNotClassifiedAsCashEquivalents": "st_fin",
+    "ifrs-full_OtherCurrentFinancialAssets": "st_fin",
     "ifrs-full_CurrentTradeReceivables": "recv",
     "dart_ShortTermTradeReceivable": "recv",
     "ifrs-full_TradeAndOtherCurrentReceivables": "recv",
@@ -164,11 +168,15 @@ FULL_IDS = {
     "ifrs-full_NoncurrentAssets": "ncur_assets",
     "ifrs-full_PropertyPlantAndEquipment": "ppe",
     "ifrs-full_IntangibleAssetsOtherThanGoodwill": "intang",
+    "ifrs-full_IntangibleAssetsAndGoodwill": "intang",
     "ifrs-full_CurrentLiabilities": "cur_liab",
     "ifrs-full_NoncurrentLiabilities": "ncur_liab",
     "ifrs-full_ShorttermBorrowings": "borrow_st",
     "ifrs-full_CurrentPortionOfLongtermBorrowings": "borrow_cl",
+    "ifrs-full_CurrentBondsIssuedAndCurrentPortionOfNoncurrentBondsIssued": "borrow_cl",
+    "ifrs-full_NoncurrentPortionOfNoncurrentBondsIssued": "bonds",
     "dart_BondsIssued": "bonds",
+    "ifrs-full_NoncurrentPortionOfNoncurrentLoansReceived": "borrow_lt",
     "dart_LongTermBorrowingsGross": "borrow_lt",
     "ifrs-full_LongtermBorrowings": "borrow_lt",
     "ifrs-full_RetainedEarnings": "retained",
@@ -176,9 +184,13 @@ FULL_IDS = {
     "ifrs-full_DepreciationExpense": "dep",
     "ifrs-full_AdjustmentsForAmortisationExpense": "amort",
     "ifrs-full_AmortisationExpense": "amort",
+    "ifrs-full_PurchaseOfIntangibleAssetsClassifiedAsInvestingActivities": "capex_int",
     "ifrs-full_PurchaseOfIntangibleAssets": "capex_int",
 }
-FULL_VER = 2      # FULL_IDS를 늘리면 올린다 — dart_y의 fv가 낮은 줄은 다시 받는다
+# 표준계정코드를 안 쓰는 줄('-표준계정코드 미사용-')은 이름으로 (재무상태표만)
+FULL_NAMES = {"단기차입금": "borrow_st", "유동성장기차입금": "borrow_cl", "유동성장기부채": "borrow_cl", "유동성사채": "borrow_cl",
+              "장기차입금": "borrow_lt", "사채": "bonds", "단기금융상품": "st_fin", "단기금융자산": "st_fin"}
+FULL_VER = 2      # FULL_IDS·FULL_NAMES를 늘리면 올린다 — dart_y의 fv가 낮은 줄은 다시 받는다
 
 
 def full_annual(corp_code, year, fs="CFS"):
@@ -190,6 +202,8 @@ def full_annual(corp_code, year, fs="CFS"):
     out = {year: {"fs": fs, "fv": FULL_VER}, year - 1: {"fs": fs, "fv": FULL_VER}, year - 2: {"fs": fs, "fv": FULL_VER}}
     for r in rows if isinstance(rows, list) else []:
         k = FULL_IDS.get(r.get("account_id"))
+        if not k and r.get("sj_div") == "BS" and not str(r.get("account_id", "")).startswith(("ifrs", "dart")):
+            k = FULL_NAMES.get(re.sub(r"\s", "", r.get("account_nm") or ""))
         if not k:
             continue
         for y, col in ((year, "thstrm_amount"), (year - 1, "frmtrm_amount"), (year - 2, "bfefrmtrm_amount")):
