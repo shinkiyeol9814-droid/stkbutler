@@ -144,16 +144,22 @@ def step_snapshot(st, meta, codes):
     if not codes:
         st.replace("universe", uni)
 
-    # 컨센서스 추정치 이력 — 매달 첫 배치에서만 한 줄씩 쌓는다(일별로 쌓으면 시트 한도를 넘는다)
-    ym = today().strftime("%Y-%m")
-    if meta.get("cons_hist_month") != ym and not codes:
+    # 컨센서스 추정치 이력 — 주마다 첫 배치에서 한 줄씩 쌓는다(일별은 시트 한도를 넘는다). 3년 지난 건 지운다.
+    iy, iw, _ = today().isocalendar()
+    wk = f"{iy}-W{iw:02d}"
+    if meta.get("cons_hist_week") != wk and not codes:
         snap_by = {s["code"]: s for s in snap_rows}
         hist = [{"date": today().isoformat(), "code": r["code"], "period": r["period"], "revenue": r.get("revenue"),
                  "op": r.get("op"), "np": r.get("np"), "eps": r.get("eps"),
                  "target_price": snap_by.get(r["code"], {}).get("target_price")}
                 for r in fin_rows if r["freq"] == "Y" and r.get("est")]
         st.append("consensus_hist", hist)
-        meta.set("cons_hist_month", ym)
+        meta.set("cons_hist_week", wk)
+        cut = (today() - timedelta(days=3 * 365)).isoformat()
+        old = st.read("consensus_hist")
+        keep = [r for r in old if str(r.get("date")) >= cut]
+        if len(keep) < len(old):
+            st.replace("consensus_hist", keep)
 
     # 기업 설명(네이버) — company_info에 반영
     info = {r["code"]: r for r in st.read("company_info")}

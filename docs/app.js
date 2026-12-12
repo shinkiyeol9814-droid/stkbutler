@@ -486,15 +486,15 @@
       const periods = [...new Set(ch.map((r) => r[1]))].sort().slice(-2);
       const dates = [...new Set(ch.map((r) => r[0]))].sort();
       const d = dates.map((dt) => {
-        const o = { label: dt.slice(2, 7).replace("-", ".") };
+        const o = { label: dt.slice(2).replaceAll("-", ".") };
         for (const p of periods) { const r = ch.find((x) => x[0] === dt && x[1] === p); o["op" + p] = r ? r[2] : null; }
         return o;
       });
-      card(g, { title: "영업이익 컨센서스 변화", sub: "월별 기록 · 억원", data: d, series: periods.map((p, i) => ({ name: `${p.slice(0, 4)}E`, key: "op" + p, type: "line" })),
-        empty: "매달 첫 배치에서 한 번씩 쌓입니다. 몇 달 지나면 추이가 보입니다." });
-      const t = dates.map((dt) => { const r = ch.find((x) => x[0] === dt); return { label: dt.slice(2, 7).replace("-", "."), tp: r ? r[4] : null }; });
-      card(g, { title: "목표주가 변화", sub: "월별 기록", data: t, fmt: fmt.won, series: [{ name: "목표주가", key: "tp", type: "line" }],
-        empty: "매달 첫 배치에서 한 번씩 쌓입니다." });
+      card(g, { title: "영업이익 컨센서스 변화", sub: "주별 기록 · 억원", data: d, series: periods.map((p, i) => ({ name: `${p.slice(0, 4)}E`, key: "op" + p, type: "line" })),
+        empty: "매주 첫 배치에서 한 번씩 쌓입니다. 몇 주 지나면 추이가 보입니다." });
+      const t = dates.map((dt) => { const r = ch.find((x) => x[0] === dt); return { label: dt.slice(2).replaceAll("-", "."), tp: r ? r[4] : null }; });
+      card(g, { title: "목표주가 변화", sub: "주별 기록", data: t, fmt: fmt.won, series: [{ name: "목표주가", key: "tp", type: "line" }],
+        empty: "매주 첫 배치에서 한 번씩 쌓입니다." });
     },
   };
 
