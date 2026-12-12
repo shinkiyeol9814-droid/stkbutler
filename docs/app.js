@@ -23,6 +23,8 @@
     fundamental: [["profit", "수익성"], ["growth", "성장성"], ["stable", "안정성"], ["eff", "효율성"]],
     valuation: [["band", "밴드"], ["multiple", "밸류지표"], ["pershare", "주당지표"], ["sim", "가치평가"]],
     return: [["div", "배당"], ["buyback", "자사주"]],
+    business: [["segment", "사업부문"], ["region", "사업지역"], ["export", "수출실적"], ["util", "수주·가동률"],
+      ["rnd", "연구개발비"], ["emp", "임직원"], ["subs", "자회사"], ["raw", "사업의 내용"]],
   };
 
   const state = {
@@ -310,7 +312,7 @@
    */
   function card(root, o) {
     const el = document.createElement("div");
-    el.className = "card" + (o.wide ? " wide" : "");
+    el.className = "card";                       // 차트 카드는 모두 같은 크기(o.wide 무시 — 표 카드만 wide)
     el.innerHTML = `<h3>${esc(o.title)}</h3>${o.sub ? `<div class="sub">${esc(o.sub)}</div>` : ""}<div class="body"></div>${o.note ? `<div class="note">${esc(o.note)}</div>` : ""}`;
     root.appendChild(el);
     const body = $(".body", el);
@@ -772,7 +774,14 @@
     </div>`;
   }
 
-  function business(view, co) {
+  function business(view, co, sub) {
+    if (sub === "emp") return empCards(section(view, null), co);
+    if (sub === "export") {
+      if (co.X?.it?.length) return exportCards(view, co);
+      return card(section(view, null), { title: "수출실적", data: [], series: [{ key: "x" }],
+        empty: "이 종목에 연결된 수출 품목(관세청 HS코드)이 없습니다.\n품목 카탈로그에 관련 종목으로 올라 있는 회사만 나옵니다." });
+    }
+    if (sub !== "raw") return bizCards(view, co, sub);
     const i = co.info || {};
     const g = section(view, null);
     const el = document.createElement("div");
@@ -792,12 +801,11 @@
       </dl>
       ${i.description ? `<h3 style="margin-top:18px">사업 내용</h3><p class="desc">${esc(i.description)}</p>` : ""}`;
     g.appendChild(el);
-    CARDS.perf(g, co);
-    bizCards(view, co);
+    bizCards(view, co, sub);
   }
 
   /** 사업정보 — 정기보고서 원문에서 뽑은 부문·지역별 매출, 수주잔고, 가동률, 연구개발비, 자회사 (butler/biz.py) */
-  async function bizCards(view, co) {
+  async function bizCards(view, co, sub) {
     const code = co.code;
     const box = document.createElement("div");
     box.innerHTML = `<div class="loading">사업보고서 내용을 불러오는 중…</div>`;
@@ -809,11 +817,9 @@
     }
     if (location.hash.split("/")[2] !== "business" || location.hash.split("/")[1] !== code) return;   // 그사이 다른 화면으로 갔다
     box.innerHTML = "";
+    const none = (msg) => card(section(box, null), { title: (SUBS.business.find(([k]) => k === sub) || [, ""])[1], data: [], series: [{ key: "x" }], empty: msg });
     if (!b || !Object.keys(b.src || {}).length) {
-      exportCards(box, co);
-      const g = section(box, "사업 현황");
-      empCards(g, co);
-      box.insertAdjacentHTML("afterbegin", `<div class="card wide" style="margin-top:12px"><h3>사업보고서 내용</h3><div class="empty">아직 수집되지 않았습니다. 새벽 배치가 시가총액 큰 종목부터 채웁니다.</div></div>`);
+      if (sub !== "raw") none("사업보고서 내용이 아직 수집되지 않았습니다.\n새벽 배치가 시가총액 큰 종목부터 채웁니다.");
       return;
     }
     const per = (p) => `${p.slice(2, 4)}.${p.slice(5, 7)}`;
@@ -896,22 +902,26 @@
         { name: "매출 합계", key: "__sum" }, { name: "시가총액", key: "__cap", type: "line", color: css("--text") }] });
     };
 
-    const g = section(box, "사업 부문");
+    if (sub === "segment") {
+    const g = section(box, null);
     stackCards(g, "사업부문별", "사업보고서 '매출 및 수주상황' · 부문 간 내부거래 포함", unitSeries(b.sq, annualSeg()), true);
     if (!Object.keys(b.sq || {}).length && !Object.keys(b.seg || {}).length) card(g, { title: "사업부문별 매출", data: [], series: [{ key: "x" }], empty: "보고서에서 부문별 매출 표를 찾지 못했습니다." });
 
-    const g2 = section(box, "사업 지역");
+    }
+    if (sub === "region") {
+    const g2 = section(box, null);
     const reg = unitSeries(b.gq, null);
     if (reg.length) stackCards(g2, "지역별", "재무제표 주석의 지역별 정보", reg, true);
     else card(g2, { title: "지역별 매출", data: [], series: [{ key: "x" }], empty: "보고서 주석에서 지역별 매출 표를 찾지 못했습니다(지역 구분을 공시하지 않는 회사도 많다)." });
 
-    exportCards(box, co);
+    }
 
     // 수주잔고 · 가동률
     const bl = Object.entries(b.bl || {}).sort(([a], [c]) => a.localeCompare(c));
     const ut = Object.entries(b.ut || {}).sort(([a], [c]) => a.localeCompare(c));
-    if (bl.length || ut.length) {
-      const g3 = section(box, "수주 · 생산");
+    if (sub === "util" && !bl.length && !ut.length) none("보고서에서 수주잔고·가동률 표를 찾지 못했습니다(수주산업·제조업이 아니면 대개 없다).");
+    if (sub === "util" && (bl.length || ut.length)) {
+      const g3 = section(box, null);
       if (bl.length) {
         card(g3, { title: "수주잔고", sub: "정기보고서 '수주상황' 표의 기말 잔고 합계 · 억원", data: bl.map(([p, x]) => ({ label: per(p), v: x.total, cap: capAt[p.replace(".", "")] ?? null })),
           series: [{ name: "수주잔고", key: "v" }, { name: "시가총액", key: "cap", type: "line", color: css("--text") }] });
@@ -939,20 +949,21 @@
     // 연구개발비
     const rdY = Object.fromEntries(Object.entries(b.rdy || {}).map(([y, v]) => [y, { v }]));
     const rd = unitSeries(b.rq, rdY);
-    const g4 = section(box, "연구개발 · 임직원");
-    if (rd.length) {
+    if (sub === "rnd" && !rd.length) none("보고서에서 연구개발비를 찾지 못했습니다.");
+    if (sub === "rnd" && rd.length) {
+      const g4 = section(box, null);
       const rev = Object.fromEntries(series(co, state.unit, 50).map((r) => [state.unit === "Y" ? `${r.y}${String(acc).padStart(2, "0")}` : r.key, r.revenue]));
       const ratio = Object.fromEntries(Object.entries(b.rq || {}).map(([p, x]) => [p.replace(".", ""), x.r]));
       const d = rd.map((r) => ({ label: r.label, v: r.v.v, r: rev[r.ym] > 0 && r.v.v != null ? (r.v.v / rev[r.ym]) * 100 : state.unit !== "Q" ? ratio[r.ym] ?? null : null }));
       card(g4, { title: "연구개발비", sub: `${unitName()} · 억원 · 사업보고서 '연구개발활동'`, data: d, gaps: true, series: [{ name: "연구개발비", key: "v" }] });
       card(g4, { title: "매출액 대비 연구개발비", sub: `${unitName()} · %`, data: d, fmt: fmt.pct, gaps: true, series: [{ name: "연구개발비 / 매출액", key: "r", type: "line" }] });
     }
-    empCards(g4, co);
 
     // 자회사
     const subs = b.subs?.r || [];
-    if (subs.length) {
-      const g5 = section(box, "자회사 · 출자 법인");
+    if (sub === "subs" && !subs.length) none("타법인 출자 현황이 아직 없습니다(최근 사업보고서를 읽은 뒤 채운다).");
+    if (sub === "subs" && subs.length) {
+      const g5 = section(box, null);
       const el = document.createElement("div");
       el.className = "card wide";
       el.innerHTML = `<h3>타법인 출자 현황</h3><div class="sub">${esc(b.subs.y)} 사업보고서 · 장부가 큰 순 · 억원 (총자산·순이익은 피출자 법인의 최근 사업연도)</div>
@@ -963,8 +974,8 @@
     }
 
     // 최근 보고서의 관련 표 원본
-    if (b.T?.t?.length) {
-      const g6 = section(box, "보고서 원문");
+    if (sub === "raw" && b.T?.t?.length) {
+      const g6 = section(box, null);
       const el = document.createElement("div");
       el.className = "card wide biz-raw";
       let sec = "";
@@ -1064,7 +1075,7 @@
       `<div class="tabs">${TABS.map(([k, t]) => `<a class="tab ${k === tab ? "on" : ""}" href="#/${code}/${k}">${t}</a>`).join("")}</div>` +
       (subs ? `<div class="subtabs">${subs.map(([k, t]) => `<a class="${k === sub ? "on" : ""}" href="#/${code}/${tab}/${k}">${t}</a>`).join("")}</div>` : "") +
       controls(sub === "sim" ? "sim" : tab);
-    if (tab === "business") return business(view, co);
+    if (tab === "business") return business(view, co, sub);
     if (sub === "sim") {                       // 가치평가(밴드) — docs/valuation.js
       return window.STK_VAL(view, co, { fmt, esc, css, LS, echarts, rows, charts: state.charts,
         viewMode: () => state.view, rerender: () => showCompany(code, tab, sub) });
