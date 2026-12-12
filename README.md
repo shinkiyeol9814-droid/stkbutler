@@ -28,7 +28,7 @@
 | GCP 프로젝트 | `stkbutler` — Google Sheets API 사용 |
 | 배치용 서비스 계정 | `stkbutler-batch@stkbutler.iam.gserviceaccount.com` (시트 편집자) |
 | 로그인용 OAuth 클라이언트 | `stkbutler-web` (승인된 원본: github.io, localhost:8000) — 동의 화면 *게시됨*, 개인정보처리방침 `docs/privacy.html` |
-| GitHub 시크릿 | `GCP_SA_JSON`, `SHEET_ID`, `DART_API_KEY`(직접 발급 후 등록) |
+| GitHub 시크릿 | `GCP_SA_JSON`, `SHEET_ID`, `DART_API_KEY`(직접 발급 후 등록), `DATA_GO_KR_KEY`(data.go.kr 관세청 품목별 수출입실적 — 없으면 수출 단계만 건너뜀) |
 | 정기 실행 | cron-job.org 잡 `stkbutler_tick` → `repository_dispatch`(tick) → `scheduler.yml` (아래) |
 
 ## 정기 실행 (cron-job.org)
@@ -75,6 +75,7 @@ https://opendart.fss.or.kr → 인증키 신청(무료) → 리포 Settings → 
 | consensus_hist | 추정치·목표주가 주별 기록 | 매주 1회 추가, 2년 보관 |
 | employee | DART 직원·임원 현황(최근 네 해) | 없는 것만 |
 | company | 화면용 종목별 JSON 묶음(위 탭에서 파생) | 매일 다시 만듦 |
+| export | 관세청 품목별 수출(HS 10자리 × 월, 달러·kg) — 관련 종목 화면의 '수출 실적' | 최근 13개월만 다시 받음 |
 | biz | 사업정보(정기보고서 원문에서 뽑은 부문별 매출·수주잔고·가동률·표), 종목당 한 줄 | 새 정기보고서만 추가 |
 | screen | 스크리너 지표(종목당 한 행: TTM 손익·성장률·밸류·배당·수익률·컨센서스·직원·업종) | 매일 다시 만듦 |
 | signal | 투자신호(분기 최대 이익·흑자전환·서프라이즈·연속 증배·신고가 근접 등) | 매일 다시 만듦 |

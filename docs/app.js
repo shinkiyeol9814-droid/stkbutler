@@ -805,6 +805,7 @@
     if (location.hash.split("/")[2] !== "business" || location.hash.split("/")[1] !== code) return;   // 그사이 다른 화면으로 갔다
     box.innerHTML = "";
     if (!b || !Object.keys(b.src || {}).length) {
+      exportCards(box, co);
       const g = section(box, "사업 현황");
       empCards(g, co);
       box.insertAdjacentHTML("afterbegin", `<div class="card wide" style="margin-top:12px"><h3>사업보고서 내용</h3><div class="empty">아직 수집되지 않았습니다. 새벽 배치가 시가총액 큰 종목부터 채웁니다.</div></div>`);
@@ -886,6 +887,8 @@
     if (reg.length) stackCards(g2, "지역별", "재무제표 주석의 지역별 정보", reg, true);
     else card(g2, { title: "지역별 매출", data: [], series: [{ key: "x" }], empty: "보고서 주석에서 지역별 매출 표를 찾지 못했습니다(지역 구분을 공시하지 않는 회사도 많다)." });
 
+    exportCards(box, co);
+
     // 수주잔고 · 가동률
     const bl = Object.entries(b.bl || {}).sort(([a], [c]) => a.localeCompare(c));
     const ut = Object.entries(b.ut || {}).sort(([a], [c]) => a.localeCompare(c));
@@ -957,6 +960,58 @@
         }).join("");
       g6.appendChild(el);
     }
+  }
+
+  /** 수출실적 — 관세청 품목별 수출(국가 전체). co.X = {m:[YYYYMM], fx:[원/달러], it:[[품목, 테마, 백만달러[], 톤[]]]} */
+  function exportCards(box, co) {
+    const X = co.X;
+    if (!X?.it?.length) return;
+    const g = section(box, "수출 실적");
+    const capAt = Object.fromEntries(monthlyValuation(co).map((m) => [m.ym, m.cap]));
+    const M = X.m, at = Object.fromEntries(M.map((m, i) => [m, i]));
+    const won = (it, i) => (X.fx[i] ? (it[2][i] * X.fx[i]) / 100 : null);          // 백만달러 × 원/달러 → 억원
+    const prev = (m, n) => { let y = +m.slice(0, 4), k = +m.slice(4) - n; while (k <= 0) { k += 12; y--; } return `${y}${String(k).padStart(2, "0")}`; };
+    const back = (e, n) => { const o = []; for (let j = n - 1; j >= 0; j--) { const i = at[prev(e, j)]; if (i == null) return null; o.push(i); } return o; };
+    const periods = [];
+    for (const m of M) {
+      const mo = +m.slice(4);
+      if (state.unit === "Y" ? mo !== 12 : mo % 3) continue;
+      const idx = back(m, state.unit === "Q" ? 3 : 12);
+      if (idx) periods.push({ label: state.unit === "Y" ? m.slice(0, 4) : `${m.slice(2, 4)}.${m.slice(4)}`, ym: m, idx });
+    }
+    const span = periods.slice(state.unit === "Y" ? -state.span : -state.span * 4);
+    const src = "관세청 품목별 수출입실적 · 국가 전체 해당 품목(HS) 수출 — 이 회사만의 실적이 아니다";
+    const ser = X.it.map((it, i) => ({ name: it[0], key: "i" + i, stack: "s" }));
+    const d = span.map((p) => {
+      const o = { label: p.label };
+      let tot = 0, ok = true;
+      X.it.forEach((it, k) => {
+        const v = p.idx.reduce((a, i) => (a == null || won(it, i) == null ? null : a + won(it, i)), 0);
+        o["i" + k] = v;
+        if (v == null) ok = false; else tot += v;
+      });
+      o.sum = ok ? tot : null;
+      o.cap = capAt[p.ym] ?? null;
+      return o;
+    });
+    const note = "관련 종목 연결은 품목 카탈로그 기준 · 원화는 월평균 원/달러로 환산";
+    card(g, { title: "관련 품목 수출금액", sub: `${unitName()} · 억원 · ${src}`, data: d, series: ser, wide: true, note });
+    card(g, { title: "수출금액 합계 vs 시가총액", sub: `${unitName()} · 억원 · 시가총액은 기간 말 월말 종가 × 현재 주식수`, data: d, series: [
+      { name: "수출금액 합계", key: "sum" }, { name: "시가총액", key: "cap", type: "line", color: css("--text") }] });
+    const last24 = M.slice(-24).map((m) => {
+      const i = at[m], o = { label: `${m.slice(2, 4)}.${m.slice(4)}` };
+      X.it.forEach((it, k) => { o["i" + k] = won(it, i); });
+      return o;
+    });
+    card(g, { title: "월별 수출금액 (최근 24개월)", sub: "월 · 억원 · 관세청 확정치(1~2개월 늦게 나온다)", data: last24, series: ser });
+    const usd = (v) => (v == null || isNaN(v) ? "-" : `$${fmt.n(v, v < 10 ? 2 : v < 100 ? 1 : 0)}`);
+    X.it.slice(0, 6).forEach((it) => {
+      const pd = span.map((p) => {
+        const u = p.idx.reduce((a, i) => a + it[2][i], 0), t = p.idx.reduce((a, i) => a + it[3][i], 0);
+        return { label: p.label, v: t > 0 ? (u * 1000) / t : null };
+      });
+      card(g, { title: `${it[0]} 수출단가`, sub: `${unitName()} · 달러/kg (수출금액 ÷ 중량) · ${it[1]}`, data: pd, fmt: usd, scale: true, series: [{ name: "수출단가", key: "v", type: "line" }] });
+    });
   }
 
   /** 임직원 — DART 직원 현황(사업보고서) */

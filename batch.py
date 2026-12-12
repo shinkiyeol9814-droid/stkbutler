@@ -13,6 +13,7 @@
   dart_full : 사업보고서 전체 재무제표·배당·기업개요 — 하루 호출 한도 안에서 시총 큰 종목부터 백필
   dart_emp  : 직원·임원 현황(최근 네 해) — 남은 호출 몫으로
   disclosure, research, news, sector, market : 인사이트(공시·리포트·뉴스·업종·시장지표)
+  export    : 관세청 품목별 수출(HS ↔ 관련 종목, butler/trade_items.py) — 처음 2017년부터, 이후 최근 13개월
   build     : 화면용 JSON 묶음(company 탭) + 스크리너 지표(screen) + 투자신호(signal)
 
 과거 데이터는 바뀌지 않는다고 보고 '없는 것만' 받는다. 그래서 첫 백필 뒤로는 빠르다.
@@ -24,7 +25,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 
-from butler import biz, dart, insight, naver
+from butler import biz, dart, insight, naver, trade
 from butler.build import build_all
 from butler.store import Meta, open_store
 
@@ -658,12 +659,35 @@ def step_market(st, meta, codes):
     print(f"market: {len(rows)}일, 최근 {last.get('date')} 시장심리 {last.get('fg')}")
 
 
+def step_export(st, meta, codes):
+    if not trade.key():
+        print("export: DATA_GO_KR_KEY 없음 — 건너뜀")
+        return
+    old = {(str(r["hs"]), str(r["ym"])): r for r in st.read("export")}
+    have = {h for h, _ in old}
+    end = today().strftime("%Y%m")
+    recent = (today().replace(day=1) - timedelta(days=380)).strftime("%Y%m")   # 확정치가 고쳐질 수 있어 최근 13개월은 다시
+    allc = trade.all_codes()
+    retry = set(meta.get("export_retry") or [])                                 # 지난번 처음부터 받다 실패한 코드
+    new_c = [h for h in allc if h not in have or h in retry]                    # 카탈로그에 새로 넣은 코드는 처음부터
+    rows, fail = trade.collect(new_c, "201701", end) if new_c else ([], [])
+    r2, f2 = trade.collect([h for h in allc if h not in new_c], recent, end)
+    meta.set("export_retry", sorted({h for h, *_ in fail}))
+    for r in rows + r2:
+        old[(r["hs"], r["ym"])] = r
+    keep = set(allc)
+    out = [old[k] for k in sorted(old) if k[0] in keep]
+    st.replace("export", out)
+    print(f"export: HS {len(allc)}개(새로 {len(new_c)}), {len(out)}줄, 호출 {trade.CALLS}회" +
+          (f", 실패 {len(fail + f2)}: {(fail + f2)[:3]}" if fail or f2 else ""))
+
+
 # ---------------------------------------------------------------- main
 STEPS = {
     "universe": step_universe, "snapshot": step_snapshot, "prices": step_prices,
     "dart_q": step_dart_q, "biz": step_biz, "dart_full": step_dart_full, "dart_emp": step_dart_emp,
     "disclosure": step_disclosure, "research": step_research, "news": step_news,
-    "sector": step_sector, "market": step_market,
+    "sector": step_sector, "market": step_market, "export": step_export,
 }
 
 

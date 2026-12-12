@@ -56,6 +56,7 @@ jobs:
           GCP_SA_JSON: ${{ secrets.GCP_SA_JSON }}
           SHEET_ID: ${{ secrets.SHEET_ID }}
           DART_API_KEY: ${{ secrets.DART_API_KEY }}
+          DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
           PYTHONUNBUFFERED: "1"
         run: |
           if [ -z "$GCP_SA_JSON" ] || [ -z "$SHEET_ID" ]; then

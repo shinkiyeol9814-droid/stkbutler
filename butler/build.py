@@ -102,8 +102,52 @@ def years(full, main_q, divs):
     return [{"y": y, **by[y]} for y in sorted(by)]
 
 
+# ---------------------------------------------------------------- 수출(관세청)
+X_MONTHS = 96       # 종목 묶음에 넣는 최근 개월 수(셀 한도)
+X_ITEMS = 8
+
+
+def export_index(ex_rows, mkt_rows):
+    """export 탭 → {hs: {ym: (달러, kg)}}, 월평균 원/달러 {ym: 값}"""
+    by = {}
+    for r in ex_rows:
+        by.setdefault(str(r["hs"]), {})[str(r["ym"])] = (f(r.get("usd")) or 0, f(r.get("kg")) or 0)
+    fx = {}
+    for r in mkt_rows:
+        v = f(r.get("usdkrw"))
+        if v:
+            fx.setdefault(str(r["date"]).replace("-", "")[:6], []).append(v)
+    return by, {m: sum(v) / len(v) for m, v in fx.items()}
+
+
+def export_for(name, ex, fx):
+    """종목명이 관련 종목에 든 품목들의 월별 수출. {m:[YYYYMM], fx:[원/달러], it:[[품목, 테마, 백만달러[], 톤[]]]}"""
+    from butler.trade import items
+    mine = [(th, nm, hs) for th, nm, hs, who in items() if name and name in who]
+    if not mine or not ex:
+        return None
+    months = sorted({m for h in {x for _, _, hs in mine for x in hs} for m in ex.get(h, {})})[-X_MONTHS:]
+    if not months:
+        return None
+    its = []
+    for th, nm, hs in mine:
+        usd = [sum(ex.get(h, {}).get(m, (0, 0))[0] for h in hs) for m in months]
+        kg = [sum(ex.get(h, {}).get(m, (0, 0))[1] for h in hs) for m in months]
+        if any(usd):
+            its.append([nm, th, [round(v / 1e6, 2) for v in usd], [round(v / 1e3, 1) for v in kg]])
+    its.sort(key=lambda r: -sum(r[2][-12:]))
+    if not its:
+        return None
+    last = None
+    fxs = []
+    for m in months:                                   # 환율이 빈 달은 앞 달 값으로
+        last = fx.get(m, last)
+        fxs.append(round(last, 1) if last else None)
+    return {"m": months, "fx": fxs, "it": its[:X_ITEMS]}
+
+
 # ---------------------------------------------------------------- 묶기
-def build_one(code, uni, snap, info, fin, dq, dy, dv, px, ch, emp=()):
+def build_one(code, uni, snap, info, fin, dq, dy, dv, px, ch, emp=(), xp=None):
     num = lambda d, ks: {k: f(d.get(k)) for k in ks}
     obj = {
         "v": 1, "code": code, "name": uni.get("name"), "market": uni.get("market"),
@@ -126,10 +170,17 @@ def build_one(code, uni, snap, info, fin, dq, dy, dv, px, ch, emp=()):
                None if f(r.get("salary_avg")) is None else round(f(r["salary_avg"]) / 1e4), f(r.get("execs"))]   # 평균급여 만원
               for r in sorted(emp, key=lambda r: str(r["year"]))],      # 직원·임원 (DART 사업보고서)
     }
+    if xp:
+        obj["X"] = xp                                   # 관련 품목 수출(관세청, 국가 전체)
     s = json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
     if len(s) > MAX_CELL:                               # 넘치면 설명·컨센서스 이력부터 줄인다
         obj["info"].pop("description", None)
         obj["CH"] = obj["CH"][-24:]
+        s = json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
+    while len(s) > MAX_CELL and obj.get("X"):           # 그래도 넘치면 수출 품목을 줄인다
+        obj["X"]["it"].pop()
+        if not obj["X"]["it"]:
+            obj.pop("X")
         s = json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
     return obj, s
 
@@ -151,12 +202,14 @@ def build_all(st, codes=None, cache=None, fresh=()):
                                     ("naver_fin", "dart_q", "dart_y", "dividend", "price_m", "consensus_hist",
                                      "employee"))
     sector = {r["code"]: r["sector"] for r in read("industry")}
+    ex, fx = export_index(read("export"), read("market"))
     targets = [c for c in uni if not codes or c in codes]
     rows, srows, sig = [], [], []
     today = datetime.now(KST).strftime("%Y-%m-%d")
     for c in targets:
         obj, js = build_one(c, uni[c], snap.get(c, {}), info.get(c, {}), fin.get(c, []), dq.get(c, []),
-                            dy.get(c, []), dv.get(c, []), px.get(c, []), ch.get(c, []), emp.get(c, []))
+                            dy.get(c, []), dv.get(c, []), px.get(c, []), ch.get(c, []), emp.get(c, []),
+                            export_for(uni[c].get("name"), ex, fx))
         rows.append({"code": c, "updated": datetime.now(KST).strftime("%Y-%m-%d"), "json": js})
         try:
             sr = screen.row(obj, [{k: f(v) if k != "code" else v for k, v in r.items()} for r in emp.get(c, [])])

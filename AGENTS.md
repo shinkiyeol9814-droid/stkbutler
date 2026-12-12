@@ -74,6 +74,7 @@ AI 코딩 에이전트(Claude Code 등)를 위한 프로젝트 가이드. 코드
 | `butler/build.py` | 원본 탭 → 종목별 JSON(`company` 탭) + 스크리너 표(`screen`) + 투자신호(`signal`) |
 | `butler/screen.py` | 스크리너 지표 계산. **`COLS`가 screen 탭 헤더** |
 | `butler/signals.py` | 투자신호 규칙 |
+| `butler/trade.py` · `butler/trade_items.py` | 관세청 품목별 수출(data.go.kr, `DATA_GO_KR_KEY`) · HS코드 ↔ 관련 종목 카탈로그(사용자의 stockapp2에서 옮김) |
 | `butler/biz.py` | 사업정보: 정기보고서 원문(document.xml)에서 부문별 매출·수주잔고·가동률·관련 표. 수주잔고·가동률 해석은 사용자의 Stockapp `dart_fin.py`를 옮김 |
 | `butler/insight.py` | 공시·리포트·뉴스·업종·지수·환율·경제지표 수집, 시장심리 지수 계산 |
 | `tools/probe_biz.py` | 사업정보 수집 시험(`probe.yml`, 시트에 안 씀) — 결과 JSON을 docs/local에 두면 화면 확인 |
@@ -112,7 +113,7 @@ AI 코딩 에이전트(Claude Code 등)를 위한 프로젝트 가이드. 코드
 ## 배치 단계와 시각
 
 `batch.py --steps all` 순서: universe → snapshot → prices → dart_q → dart_full → dart_emp → disclosure → research
-→ news → sector → market → build. (biz는 dart_q 다음 — 자기 몫 `BIZ_CALLS`(4,000회)를 먼저 쓴다. 새 보고서는 전날 공시 탭에서 찾는다)
+→ news → sector → market → export → build. (biz는 dart_q 다음 — 자기 몫 `BIZ_CALLS`(4,000회)를 먼저 쓴다. 새 보고서는 전날 공시 탭에서 찾는다)
 
 | 단계 | 하는 일 | 증분 규칙 |
 |---|---|---|
@@ -127,6 +128,7 @@ AI 코딩 에이전트(Claude Code 등)를 위한 프로젝트 가이드. 코드
 | research / news | 증권사 리포트 / 증시 주요 뉴스 | 합쳐서 90일 / 3일 보관 |
 | sector | 네이버 업종 79개 + 소속 종목, 기간 수익률 | 매번 교체 |
 | market | 코스피·코스닥·원/달러 일별, 시장 폭, 외국인, 시장심리 | 첫 실행 2015년부터, 이후 최근 40일만 다시 받아 합침 |
+| export | 관세청 품목별 수출(HS 10자리 × 월, 달러·kg) → `export` 탭 | 처음 2017년부터(카탈로그에 새로 넣은 코드도), 이후 최근 13개월만 다시 받아 합침. 1년 이내 창으로 호출(HS당 1회/일) |
 | build | company·screen·signal | 매번 다시 만든다(`--codes`면 그 종목 줄만 `upsert`, signal은 전체 실행 때만) |
 
 - **DART 한도:** 하루 20,000회. 배치 몫은 `DART_BUDGET`(기본 15,000) — 낮 인사이트(공시 목록 수십 회) 몫을 남긴다.
@@ -177,6 +179,13 @@ GitHub 자체 `schedule`은 믿을 수 없다 — 2026-12-10 18:00 UTC(03:00 KST
   넘치면 사업 설명과 컨센서스 이력부터 줄인다(`MAX_CELL`).
 - 시트 전체 한도 1,000만 셀. 지금 약 650만 셀(price_m이 가장 큼). 새 탭은 보관 기간을 꼭 둘 것.
 - 종목코드는 시트에서 숫자로 읽힐 수 있다 → 프런트는 `pad()`로 6자리를 맞춘다. 코드 열은 문자열로 다룰 것.
+
+### 수출실적 (`export` 탭, 2026-12-12)
+- 관세청 '품목별 수출입실적(GW)' `apis.data.go.kr/1220000/Itemtrade/getItemtradeList`. 키는 data.go.kr 계정 키(stockapp2와 같음).
+  조회 기간 1년 이내만, 응답의 집계 행(hsCode "-", year "총계")은 버린다(안 버리면 2배), 초당 한도 → 429면 쉬었다 다시.
+- **국가 전체 품목 통계다 — 회사 실적이 아니다.** 화면에도 그렇게 적는다. 품목 ↔ 종목은 `trade_items.py`의 '관련 종목' 이름이
+  종목명과 정확히 같을 때만 붙는다. build가 company JSON의 `X`({m, fx, it:[[품목, 테마, 백만달러[], 톤[]]]}, 최근 96개월·8품목)로 넣고,
+  화면이 월평균 원/달러로 억원 환산·달력 분기/4분기 누적/연도로 묶는다. 단가 = 금액 ÷ 중량(달러/kg).
 
 ### 사업정보 (`biz` 탭, 2026-12-12)
 - 원문 한 건이 DART에서 **30초 안팎**(압축 400KB, 펼치면 6~10MB) — 그래서 단계로 나눠 시총 큰 순으로 며칠에 걸쳐 채운다.
