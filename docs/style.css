@@ -135,6 +135,10 @@ table.stmt tr.lv2 td:first-child { padding-left: 36px; color: var(--muted); }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 14px 8px;
   min-width: 0; }
 .card h3 { margin: 0 0 2px; font-size: 15px; font-weight: 700; }
+.card h3 { display: flex; align-items: center; gap: 8px; }
+.card h3 .copy { margin-left: auto; font: inherit; font-size: 11px; font-weight: 500; color: var(--muted); background: none; border: 1px solid var(--line); border-radius: 6px; padding: 1px 8px; cursor: pointer; opacity: .55; }
+.card:hover h3 .copy { opacity: 1; }
+.card h3 .copy:hover { color: var(--text); }
 .card .sub { color: var(--muted); font-size: 12px; margin-bottom: 4px; }
 .card .chart { height: 280px; }
 .card .note { color: var(--muted); font-size: 12px; padding: 4px 2px 6px; }
@@ -353,3 +357,19 @@ a.co { color: var(--accent); font-weight: 600; margin-right: 4px; }
 .biz-raw .unit { font-size: 11px; color: var(--muted); margin: 4px 0; text-align: right; }
 .biz-raw table.data td, .biz-raw table.data th { white-space: normal; min-width: 64px; }
 .biz-raw .note { font-size: 11px; color: var(--muted); margin: 4px 0 10px; }
+
+/* 홈 위쪽 요약 · 관심기업 표 (v1.17) */
+.hgrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
+.hgrid .loading { grid-column: 1 / -1; }
+.hstat { display: flex; flex-direction: column; gap: 2px; color: inherit; text-decoration: none; }
+.hstat b { font-size: 22px; }
+.hgrid2 { display: grid; grid-template-columns: 2fr 1fr; gap: 12px; margin-bottom: 24px; }
+.hcols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 8px; }
+.hcols a { display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px solid var(--line); color: inherit; text-decoration: none; font-size: 13px; }
+.hnews { display: flex; flex-direction: column; margin-top: 6px; }
+.hnews a { display: grid; grid-template-columns: 44px 48px 110px 1fr; gap: 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line);
+  color: inherit; text-decoration: none; font-size: 13px; }
+.hnews a span:last-child, .hnews a b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hnews .tag { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; text-align: center; }
+input.wish { width: 80px; background: var(--surface2); border: 1px solid var(--line); border-radius: 6px; color: var(--text); padding: 3px 6px; text-align: right; font: inherit; }
+@media (max-width: 900px) { .hgrid { grid-template-columns: 1fr 1fr; } .hgrid2 { grid-template-columns: 1fr; } .hnews a { grid-template-columns: 40px 44px 1fr; } .hnews a span:last-child { grid-column: 1 / -1; } }

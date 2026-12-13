@@ -130,8 +130,9 @@
       const [rows, ind, scr] = await Promise.all([load("sector"), load("industry"), api("screen").catch(() => [])]);
       if (!rows.length) return empty();
       const P = [["chg", "1일"], ["r1m", "1개월"], ["r3m", "3개월"], ["r6m", "6개월"], ["ytd", "연초 이후"], ["r1y", "1년"]];
-      let per = LS.get("ins:sper", "chg"), pick = null;
+      let per = LS.get("ins:sper", "chg"), pick = null, how = LS.get("ins:show", "bar");
       body.innerHTML = `<div class="ins-ctrl"><div class="seg" id="sp">${P.map(([k, l]) => `<button data-k="${k}">${l}</button>`).join("")}</div>
+        <div class="seg" id="sv"><button data-k="bar">막대</button><button data-k="tree">트리맵</button></div>
         <span class="muted small">네이버 업종 분류 · 1일은 네이버 업종 등락률, 기간 수익률은 소속 종목의 월말 종가 대비 시총 가중</span></div>
         <div class="ins-grid2"><section class="card"><h3 id="st">업종 수익률</h3><div id="sch" style="height:${Math.max(420, rows.length * 18)}px"></div></section>
         <section class="card"><h3 id="mt">업종을 누르면 소속 기업</h3><div id="ml" class="tbl-wrap" style="max-height:none"></div></section></div>`;
@@ -143,8 +144,35 @@
         body.querySelectorAll("#sp button").forEach((b) => b.classList.toggle("on", b.dataset.k === per));
         const label = P.find(([k]) => k === per)[1];
         body.querySelector("#st").textContent = `업종 수익률 · ${label}`;
+        body.querySelectorAll("#sv button").forEach((b) => b.classList.toggle("on", b.dataset.k === how));
         const xs = rows.filter((r) => r[per] != null).sort((a, b) => a[per] - b[per]);
         const c = C();
+        const mx = Math.max(1, ...xs.map((r) => Math.abs(r[per])));
+        const shade = (v) => {                       // 등락 크기만큼 진하게 — 0 근처는 배경에 가깝다
+          const t = Math.min(1, Math.abs(v) / mx) * 0.85 + 0.15;
+          const hex = (h) => { h = String(h).trim().replace("#", ""); if (h.length === 3) h = [...h].map((x) => x + x).join(""); return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) || 0); };
+          const A = hex(v >= 0 ? c.up : c.down), B = hex(c.surface2);
+          return `rgb(${A.map((x, i) => Math.round(x * t + B[i] * (1 - t))).join(",")})`;
+        };
+        const tree = {
+          animation: false,
+          tooltip: { backgroundColor: c.surface2, borderColor: c.line, textStyle: { color: c.text, fontSize: 12 },
+            formatter: (p) => { const r = xs[p.data.i]; return `<b>${esc(r.name)}</b><br>${label} ${sign(r[per])}<br>시총 ${fmt.eok(r.mktcap)} · ${fmt.n(r.count)}종목`; } },
+          series: [{ type: "treemap", roam: false, nodeClick: false, breadcrumb: { show: false }, width: "100%", height: "100%", top: 0, left: 0,
+            itemStyle: { borderColor: c.line, borderWidth: 1, gapWidth: 1 },
+            label: { color: c.text, fontSize: 11, formatter: (p) => `${p.name}\n${sign(xs[p.data.i][per], 1)}` },
+            data: xs.map((r, i) => ({ name: r.name, value: r.mktcap || 0, i, itemStyle: { color: shade(r[per]) } })) }],
+        };
+        if (how === "tree") {
+          const el = body.querySelector("#sch");
+          el.style.height = "640px";
+          if (ch) { ch.dispose(); ch = null; }
+          ch = chart(el, tree);
+          ch.on("click", (p) => { pick = xs[p.data.i]; list(); });
+          return;
+        }
+        body.querySelector("#sch").style.height = `${Math.max(420, rows.length * 18)}px`;
+        if (ch && ch.__tree !== false) { ch.dispose(); ch = null; }
         const opt = {
           animation: false, grid: { left: 8, right: 40, top: 8, bottom: 8, containLabel: true },
           tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: c.surface2, borderColor: c.line, textStyle: { color: c.text, fontSize: 12 },
@@ -154,7 +182,7 @@
           series: [{ type: "bar", barMaxWidth: 12, data: xs.map((r) => ({ value: r[per], itemStyle: { color: r[per] >= 0 ? c.up : c.down, borderRadius: r[per] >= 0 ? [0, 3, 3, 0] : [3, 0, 0, 3] } })),
             label: { show: true, position: "right", color: c.text2, fontSize: 10, formatter: (p) => sign(p.value, 1) } }],
         };
-        if (ch) ch.setOption(opt, true); else { ch = chart(body.querySelector("#sch"), opt); ch.on("click", (p) => { pick = xs[p.dataIndex]; list(); }); }
+        if (ch) ch.setOption(opt, true); else { ch = chart(body.querySelector("#sch"), opt); ch.__tree = false; ch.on("click", (p) => { pick = xs[p.dataIndex]; list(); }); }
       };
       const list = () => {
         if (!pick) return;
@@ -165,6 +193,7 @@
             <td>${r.per == null ? "-" : fmt.n(r.per, 1)}</td><td>${r.roe == null ? "-" : fmt.n(r.roe, 1) + "%"}</td></tr>`).join("")}</tbody></table>`;
       };
       body.querySelector("#sp").onclick = (e) => { const b = e.target.closest("button"); if (b) { per = b.dataset.k; LS.set("ins:sper", per); draw(); } };
+      body.querySelector("#sv").onclick = (e) => { const b = e.target.closest("button"); if (b) { how = b.dataset.k; LS.set("ins:show", how); draw(); } };
       draw();
       return null;
     }
