@@ -93,7 +93,7 @@ AI 코딩 에이전트(Claude Code 등)를 위한 프로젝트 가이드. 코드
 | `docs/config.js` | OAuth 클라이언트 ID·시트 ID(공개 값). `?local` 로컬 모드, `?surge=local` |
 | `docs/privacy.html` | 개인정보처리방침 — OAuth 앱 '게시' 상태에 필요(지우지 말 것) |
 | `.github/workflows/nightly.yml` | 매일 03:00 KST 전 단계 + Heartbeat(status.json 커밋) |
-| `.github/workflows/insight.yml` | 평일 KST 08:30·12:30·16:30·19:30 인사이트 단계만 |
+| `.github/workflows/insight.yml` | 평일 KST 08:30·12:30·16:30·19:30 인사이트 단계 + universe(현재가·등락을 낮에도 갱신) |
 | `.github/workflows/scheduler.yml` | cron-job.org의 `tick`을 받아 KST 시각으로 nightly·insight를 깨운다 |
 
 ---
@@ -122,7 +122,7 @@ AI 코딩 에이전트(Claude Code 등)를 위한 프로젝트 가이드. 코드
 
 | 단계 | 하는 일 | 증분 규칙 |
 |---|---|---|
-| universe | 코스피·코스닥 시총순 목록(ETF·ETN 제외, 우선주 포함) + DART 고유번호 | 매일 전체 교체 |
+| universe | 코스피·코스닥 시총순 목록(ETF·ETN 제외, 우선주 포함) + DART 고유번호 | 매일 전체 교체. 평일 낮 insight에서도 다시 받는다 — 상단 칩·최근 본 종목·종목 머리글의 현재가·등락이 이 값(지수와 시점을 맞추려고, 2026-12-14) |
 | snapshot | 종목 요약·요약재무(연간·분기·추정) | 매일 전체(8스레드, 약 2.5분) |
 | prices | 월봉 | 없는 종목은 2015년부터, 있으면 지난달까지 빠진 달만 |
 | dart_q | 분기 주요계정(100개사 한 번에) | 없는 (종목, 분기)만. 제출 기한 + 60일 지난 분기는 `meta.dart_q_done`에 넣고 건너뜀 |

@@ -182,7 +182,8 @@
       if (!h) return [];
       const i = (k) => h.indexOf(k);
       return rows.filter((r) => r[i("code")] !== undefined && r[i("code")] !== "")
-        .map((r) => [pad(r[i("code")]), r[i("name")], r[i("market")], Math.round(Number(r[i("mktcap")] || 0) / 1e8)]);
+        .map((r) => [pad(r[i("code")]), r[i("name")], r[i("market")], Math.round(Number(r[i("mktcap")] || 0) / 1e8),
+          r[i("price")] === "" || r[i("price")] == null ? null : +r[i("price")], r[i("chg")] === "" || r[i("chg")] == null ? null : +r[i("chg")]]);   // 현재가·등락은 낮에도 갱신(insight 배치)
     }
     if (action === "screen") {             // 스크리너 지표 표 — 세션 동안 한 번만 읽는다
       if (!state.screen) {
@@ -304,6 +305,7 @@
     x: (v) => (v == null || isNaN(v) ? "-" : `${fmt.n(v, 2)}배`),
     cap: (won) => fmt.eok(won / 1e8),
   };
+  const mmdd = (d) => { const x = String(d || "").replace(/\D/g, ""); return x.length >= 8 ? `${x.slice(4, 6)}.${x.slice(6, 8)}` : String(d || ""); };
   const div = (a, b) => (a == null || b == null || !b ? null : a / b);
   const pct = (a, b) => { const v = div(a, b); return v == null ? null : v * 100; };   // 값이 없으면 0%가 아니라 빈칸
   const sum = (...v) => (v.every((x) => x == null) ? null : v.reduce((a, x) => a + (x || 0), 0));
@@ -918,7 +920,7 @@
         const xs = items.filter((x) => on === "전체" || x.k === on).slice(0, 12);
         el.innerHTML = `<h3>최근 소식</h3><div class="sub">공시 30일 · 리포트 90일 · 투자신호(숫자로 확인되는 사실)</div>
           <div class="seg" style="margin:6px 0">${tabs.map((t) => `<button data-t="${t}" class="${t === on ? "on" : ""}">${t} ${t === "전체" ? items.length : items.filter((x) => x.k === t).length}</button>`).join("")}</div>
-          ${xs.length ? `<div class="hnews">${xs.map((x) => `<a ${x.u ? `href="${esc(x.u)}" target="_blank" rel="noopener"` : ""}><span class="muted small">${esc(x.d.slice(5, 10))}</span><span class="tag">${x.k}</span><span style="grid-column: span 2">${esc(x.t)}</span></a>`).join("")}</div>`
+          ${xs.length ? `<div class="hnews">${xs.map((x) => `<a ${x.u ? `href="${esc(x.u)}" target="_blank" rel="noopener"` : ""}><span class="muted small">${esc(mmdd(x.d))}</span><span class="tag">${x.k}</span><span style="grid-column: span 2">${esc(x.t)}</span></a>`).join("")}</div>`
             : `<div class="muted small">해당 기간 소식이 없습니다.</div>`}`;
         el.querySelector(".seg").onclick = (e) => { const b = e.target.closest("button"); if (b) { on = b.dataset.t; draw(); } };
       };
@@ -1372,7 +1374,8 @@
 
   // ------------------------------------------------------------------ 화면
   function header(co) {
-    const s = co.snap || {};
+    const u = state.universe.find((x) => x[0] === co.code);                   // 현재가·등락은 낮에도 갱신되는 universe 값이 더 새롭다
+    const s = { ...(co.snap || {}), ...(u?.[4] != null ? { price: u[4] } : {}), ...(u?.[5] != null ? { chg: u[5] } : {}) };
     const cls = s.chg > 0 ? "up" : s.chg < 0 ? "down" : "";
     const sign = s.chg > 0 ? "▲" : s.chg < 0 ? "▼" : "";
     const tre = co.shares?.issued && co.shares?.treasury != null ? (co.shares.treasury / co.shares.issued) * 100 : null;
@@ -1941,7 +1944,7 @@
       ...(res || []).filter((r) => watch.has(r.code)).map((r) => ({ d: String(r.date), k: "리포트", name: r.name, t: `${r.title} · ${r.broker || ""}`, u: `https://m.stock.naver.com/research/${r.kind}/${r.id}` })),
     ].sort((a, b) => (a.d < b.d ? 1 : -1)).slice(0, 12);
     box.innerHTML = `<h3>관심기업 소식</h3>${items.length ? `<div class="hnews">${items.map((x) =>
-      `<a href="${esc(x.u)}" target="_blank" rel="noopener"><span class="muted small">${esc(x.d.slice(5))}</span><span class="tag">${x.k}</span><b>${esc(x.name || "")}</b><span>${esc(x.t)}</span></a>`).join("")}</div>`
+      `<a href="${esc(x.u)}" target="_blank" rel="noopener"><span class="muted small">${esc(mmdd(x.d))}</span><span class="tag">${x.k}</span><b>${esc(x.name || "")}</b><span>${esc(x.t)}</span></a>`).join("")}</div>`
       : `<div class="muted small">최근 30일 공시·90일 리포트 중 관심기업 소식이 없습니다.</div>`}`;
   }
 
@@ -2075,7 +2078,8 @@
     renderRecent(co.code);
   }
   function renderRecent(cur) {
-    const r = LS.get("recent", []);
+    const now = Object.fromEntries(state.universe.map((u) => [u[0], u[5]]));      // 본 시점이 아니라 지금 등락으로
+    const r = LS.get("recent", []).map((x) => (now[x.code] != null ? { ...x, chg: now[x.code] } : x));
     $("#recent").innerHTML = r.map((x) => `<li><a href="#/${x.code}/summary" class="${x.code === cur ? "on" : ""}"><span>${esc(x.name)}</span>
       <span class="${x.chg > 0 ? "up" : x.chg < 0 ? "down" : "muted"} small">${x.chg != null ? (x.chg > 0 ? "+" : "") + fmt.n(x.chg, 1) + "%" : ""}</span></a></li>`).join("");
     $("#chips").innerHTML = r.slice(0, 5).map((x) => `<a class="chip" href="#/${x.code}/summary"><b>${esc(x.name)}</b>

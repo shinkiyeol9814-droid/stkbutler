@@ -33,4 +33,4 @@ jobs:
           SHEET_ID: ${{ secrets.SHEET_ID }}
           DART_API_KEY: ${{ secrets.DART_API_KEY }}
           PYTHONUNBUFFERED: "1"
-        run: python batch.py --steps disclosure,news,research,sector,market
+        run: python batch.py --steps universe,disclosure,news,research,sector,market
