@@ -275,6 +275,10 @@ GitHub 자체 `schedule`은 믿을 수 없다 — 2026-12-10 18:00 UTC(03:00 KST
   `#/surge` `#/flow` `#/inst`(수급·급증). 사이드바 `data-nav`와 `route()`의 `navKey`가 맞아야 현재 메뉴가 강조된다.
 - 새 화면은 별도 파일에서 `window.STK_PAGES.이름 = async (ctx) => {}`로 등록하고 `index.html`에 스크립트를 넣는다.
   `ctx = {view, api, fmt, esc, LS, sub, css, echarts, charts, onAuth}`. 차트는 `ctx.charts`에 넣어야 화면 전환 때 정리된다.
+- **진행률·행 지도(v1.21):** `sheets()`는 본문을 조각마다 세며 읽어(`readCounted`) 위쪽 `#netbar`와 화면의 모든 `.loading`에 막대·%를 붙인다.
+  분모는 지난번 크기(localStorage `stk:sz`, 키 = 탭!열 꼴), 처음엔 `NET_GUESS`. 종목별 탭(company·own·flow_s·biz)의 코드→행 지도는
+  localStorage `stk:rows:{탭}`(3일)에 두고 `A{행}:{열}{행}`을 읽어 A열이 그 종목인지 확인한다 — 다르면 지도를 새로 받는다(`rowCell`).
+  콘솔에서 `STK_DEBUG = true`면 읽기마다 걸린 ms·KB를 찍는다.
 - 데이터 읽기는 `api(action)` 한 곳으로: `universe`, `company`, `screen`(세션 1회), `insight`(탭별 10분 캐시).
 - 로컬 미리보기: `?local`이면 로그인 없이 `docs/local/*.json`을 읽는다(인사이트는 `insight_{탭}.json`).
 - **수급·급증:** kosdaq-surge 페이지를 iframe으로 띄운다 — `…/kosdaq-surge/?embed=1&theme=dark|light#{flow|inst}`.

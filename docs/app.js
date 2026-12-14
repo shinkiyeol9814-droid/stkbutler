@@ -51,8 +51,72 @@
 
   class AuthError extends Error { constructor(m, noAccess = false) { super(m); this.noAccess = noAccess; } }
 
+  // ---------------- 진행률: 시트 읽기마다 받은 바이트를 세고, 지난번 크기(localStorage stk:sz)를 분모로 쓴다
+  const NET_NAMES = { universe: "종목 목록", company: "기업 데이터", screen: "지표 표", own: "주주·자사주", flow_s: "투자자별 매매",
+    biz: "사업보고서", market: "시장 지표", sector: "업종", disclosure: "공시", research: "리포트", news: "뉴스", signal: "투자신호" };
+  const NET_GUESS = { universe: 150e3, company: 40e3, screen: 2e6, own: 30e3, flow_s: 12e3, biz: 40e3, market: 400e3,
+    sector: 10e3, disclosure: 2e6, research: 400e3, news: 60e3, signal: 60e3 };      // 처음 읽을 때의 어림 크기(바이트)
+  const net = { jobs: new Map(), seq: 0, sz: LS.get("sz", {}), hide: 0 };
+  function netKey(range) {                    // 'company!C123' → 'company!C' (같은 꼴의 읽기끼리 크기를 기억)
+    const [tab, a = ""] = range.split("!");
+    return `${tab}!${a.replace(/\d+/g, "")}`;
+  }
+  function netDraw() {
+    const jobs = [...net.jobs.values()];
+    const live = jobs.filter((j) => !j.done);
+    let bar = document.getElementById("netbar");
+    if (!bar) {
+      bar = document.createElement("div"); bar.id = "netbar"; bar.innerHTML = "<i></i>";
+      document.body.appendChild(bar);
+    }
+    if (!live.length) {                       // 다 받으면 잠깐 100%를 보여 주고 감춘다
+      bar.firstChild.style.width = "100%";
+      clearTimeout(net.hide);
+      net.hide = setTimeout(() => { if (![...net.jobs.values()].some((j) => !j.done)) { bar.classList.remove("on"); net.jobs.clear(); } }, 300);
+    } else bar.classList.add("on");
+    const size = (j) => (j.done ? Math.max(j.got, 1) : Math.max(j.est, j.got * 1.1));   // 어림보다 많이 오면 분모를 늘린다
+    const est = jobs.reduce((a, j) => a + size(j), 0);
+    const got = jobs.reduce((a, j) => a + (j.done ? size(j) : j.got), 0);
+    const p = est ? Math.min(99, Math.round((got / est) * 100)) : 0;
+    if (live.length) bar.firstChild.style.width = `${Math.max(p, 4)}%`;
+    const kb = jobs.reduce((a, j) => a + j.got, 0) / 1024;
+    const names = [...new Set(live.map((j) => j.name))].join(" · ");
+    const txt = live.length ? `${p}% · ${kb >= 1024 ? (kb / 1024).toFixed(1) + "MB" : Math.round(kb) + "KB"}${names ? " · " + names : ""}` : "";
+    document.querySelectorAll(".loading:not(.err)").forEach((el) => {     // 화면의 '불러오는 중' 자리마다 막대를 붙인다
+      let pr = el.querySelector(".lprog");
+      if (!pr) { pr = document.createElement("div"); pr.className = "lprog"; pr.innerHTML = "<div class=\"lbar\"><i></i></div><span></span>"; el.appendChild(pr); }
+      pr.hidden = !live.length;
+      pr.querySelector("i").style.width = `${Math.max(p, 4)}%`;
+      pr.querySelector("span").textContent = txt;
+    });
+  }
+  async function readCounted(r, key) {        // 본문을 조각마다 세며 읽는다(Content-Length는 압축 크기라 못 쓴다)
+    const id = ++net.seq;
+    const tab = key.split("!")[0];
+    const job = { name: NET_NAMES[tab] || tab, got: 0, est: net.sz[key] || (key.endsWith("!A:A") ? 30e3 : NET_GUESS[tab]) || 100e3, done: false };
+    net.jobs.set(id, job);
+    netDraw();
+    try {
+      if (!r.body?.getReader) { const t = await r.text(); job.got = t.length; return t; }
+      const rd = r.body.getReader(), dec = new TextDecoder(), parts = [];
+      let last = 0;
+      for (;;) {
+        const { done, value } = await rd.read();
+        if (done) break;
+        parts.push(dec.decode(value, { stream: true }));
+        job.got += value.length;
+        if (performance.now() - last > 80) { last = performance.now(); netDraw(); }
+      }
+      parts.push(dec.decode());
+      net.sz[key] = job.got;
+      try { LS.set("sz", net.sz); } catch { /* 무시 */ }
+      return parts.join("");
+    } finally { job.done = true; netDraw(); }
+  }
+
   async function sheets(range) {
     const url = `https://sheets.googleapis.com/v4/spreadsheets/${CFG.SHEET_ID}/values/${encodeURIComponent(range)}?valueRenderOption=UNFORMATTED_VALUE`;
+    const t0 = performance.now();
     const r = await fetch(url, { headers: { Authorization: `Bearer ${state.token.access_token}` } });
     if (r.status === 401) throw new AuthError("로그인이 만료되었습니다. 다시 로그인해 주세요.");
     if (r.status === 403 || r.status === 404) {
@@ -62,7 +126,38 @@
       throw new AuthError("이 계정은 아직 접근 권한이 없습니다.", true);
     }
     if (!r.ok) throw new Error(`시트 읽기 실패 (${r.status})`);
-    return (await r.json()).values || [];
+    const body = await readCounted(r, netKey(range));
+    if (window.STK_DEBUG) console.log(`[sheets] ${range} ${Math.round(performance.now() - t0)}ms ${Math.round(body.length / 1024)}KB`);
+    return JSON.parse(body).values || [];
+  }
+  // 종목코드 → 행 번호(company·own·flow_s·biz). 지난번 지도를 localStorage에 두고, 읽은 행의 A열이 그 종목인지 확인한다 —
+  // 왕복 한 번(A열 전체 읽기)을 아낀다. 행이 바뀌었으면 지도를 새로 받아 다시 읽는다.
+  async function rowOf(tab, code, fresh) {
+    const k = `rows:${tab}`;
+    if (fresh || !state[k]) {
+      const saved = !fresh && LS.get(k, null);
+      if (saved && Date.now() - saved.t < 3 * 86400000) state[k] = new Map(Object.entries(saved.m));
+      else {
+        const col = await sheets(`${tab}!A:A`);
+        state[k] = new Map(col.map((r, idx) => [pad(r[0] ?? ""), idx + 1]));
+        try { LS.set(k, { t: Date.now(), m: Object.fromEntries(state[k]) }); } catch { /* 저장 공간 부족은 무시 */ }
+        state[k].fresh = true;
+      }
+    }
+    return state[k].get(code) || null;
+  }
+  async function rowCell(tab, col, code) {
+    for (let i = 0; i < 2; i++) {
+      const fresh = i > 0;
+      const row = await rowOf(tab, code, fresh);
+      if (!row) { if (state[`rows:${tab}`].fresh) return null; continue; }   // 옛 지도에 없으면 새 지도로 한 번 더
+      const v = await sheets(`${tab}!A${row}:${col}${row}`);
+      const r = v[0] || [];
+      if (pad(r[0] ?? "") !== code) { if (state[`rows:${tab}`].fresh) return null; continue; }
+      const cell = r[col.charCodeAt(0) - 65];
+      return cell ? JSON.parse(cell) : null;
+    }
+    return null;
   }
   const pad = (c) => String(c).padStart(6, "0");
 
@@ -74,7 +169,9 @@
         : ["screen", "insight"].includes(action) ? `local/${action}${params.tab ? "_" + params.tab : ""}.json` : null;
       if (!url) return action === "me" ? { email: "local@dev", name: "로컬" } : {};
       const r = await fetch(url);
-      return r.ok ? r.json() : null;
+      if (!r.ok) return null;
+      const tab = action === "rowjson" ? params.tab : action === "insight" ? params.tab : action;
+      return JSON.parse(await readCounted(r, `${tab}!local`));      // 로컬에서도 진행률이 보이게
     }
     if (action === "me") {
       const r = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", { headers: { Authorization: `Bearer ${state.token.access_token}` } });
@@ -105,27 +202,8 @@
       return out;
     }
     if (action === "biz") return api("rowjson", { tab: "biz", col: "E", code: params.code });   // 사업정보 (code, updated, lvl, src, json)
-    if (action === "rowjson") {            // 종목당 한 줄 JSON 탭(biz·own·flow_s) — A열로 행을 찾아 그 칸만 읽는다
-      const rk = `rows:${params.tab}`;
-      if (!state[rk]) {
-        const col = await sheets(`${params.tab}!A:A`);
-        state[rk] = new Map(col.map((r, idx) => [pad(r[0] ?? ""), idx + 1]));
-      }
-      const row = state[rk].get(params.code);
-      if (!row) return null;
-      const v = await sheets(`${params.tab}!${params.col}${row}`);
-      return v[0]?.[0] ? JSON.parse(v[0][0]) : null;
-    }
-    if (action === "company") {
-      if (!state.codeRows) {
-        const col = await sheets("company!A:A");
-        state.codeRows = new Map(col.map((r, idx) => [pad(r[0] ?? ""), idx + 1]));
-      }
-      const row = state.codeRows.get(params.code);
-      if (!row) return null;
-      const v = await sheets(`company!C${row}`);
-      return v[0]?.[0] ? JSON.parse(v[0][0]) : null;
-    }
+    if (action === "rowjson") return rowCell(params.tab, params.col, params.code);   // 종목당 한 줄 JSON 탭(biz·own·flow_s)
+    if (action === "company") return rowCell("company", "C", params.code);
     return null;
   }
 
@@ -1782,7 +1860,12 @@
     if (subs && !subs.some(([k]) => k === sub)) sub = subs[0][0];
     const view = $("#view");
     disposeCharts();
-    view.innerHTML = `<div class="loading">불러오는 중…</div>`;
+    view.innerHTML = `<div class="loading">기업 데이터를 불러오는 중…</div>`;
+    netDraw();
+    if (CFG.API_URL !== "local") {                 // 이 탭에서 쓸 종목별 JSON을 기업 데이터와 함께 받기 시작한다(차례로 기다리지 않게)
+      if (tab === "stock") { codeJson("flow_s", "C", code).catch(() => {}); codeJson("own", "D", code).catch(() => {}); }
+      if (tab === "return" || (tab === "business" && sub === "util")) codeJson("own", "D", code).catch(() => {});
+    }
     let co = state.cache.get(code);
     if (!co) {
       try { co = await api("company", { code }); } catch (e) { if (e instanceof AuthError) return logout(e.message, e.noAccess); view.innerHTML = `<div class="loading err">${esc(e.message)}</div>`; return; }

@@ -393,3 +393,12 @@ input.wish { width: 80px; background: var(--surface2); border: 1px solid var(--l
 button.link { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 15px; }
 button.link:hover { color: var(--up); }
 td .tag, .data .tag { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+
+/* 진행률 — 위쪽 얇은 막대 + '불러오는 중' 자리마다 막대와 퍼센트 (v1.21) */
+#netbar { position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 60; pointer-events: none; opacity: 0; transition: opacity .25s; }
+#netbar.on { opacity: 1; }
+#netbar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s ease-out; }
+.lprog { margin: 14px auto 0; max-width: 280px; }
+.lprog .lbar { height: 4px; border-radius: 2px; background: var(--surface2); overflow: hidden; }
+.lprog .lbar i { display: block; height: 100%; width: 0; background: var(--accent); border-radius: 2px; transition: width .2s ease-out; }
+.lprog span { display: block; margin-top: 6px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
