@@ -1,4 +1,4 @@
-// 스크리너 — screen 탭(종목당 한 행, butler/screen.py)을 한 번 읽어 브라우저에서 거른다.
+// 스크리너 — screen 탭(종목당 한 행, stkler/screen.py)을 한 번 읽어 브라우저에서 거른다.
 // 필터 = { k: 지표 키, min, max }. 같은 지표는 하나만. 조건은 모두 AND.
 (() => {
   "use strict";

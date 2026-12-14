@@ -6,7 +6,7 @@
 - 요약 재무(연간 3~4년 + 추정, 분기 5개 + 추정): finance(code, "annual"|"quarter")
 - 월봉(약 10년)              : monthly_candles(code, start_yyyymmdd)
 
-10년치 재무는 네이버가 주지 않으므로 DART(butler/dart.py)에서 받는다.
+10년치 재무는 네이버가 주지 않으므로 DART(stkler/dart.py)에서 받는다.
 네이버에서는 '시세·컨센서스·추정치'처럼 DART에 없는 것만 가져온다.
 """
 import time

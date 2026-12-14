@@ -12,7 +12,7 @@ import os
 from pathlib import Path
 
 # 탭 이름 → 헤더. 배치가 처음 돌 때 없는 탭은 이 헤더로 만든다.
-from butler.screen import COLS as SCREEN_COLS
+from stkler.screen import COLS as SCREEN_COLS
 
 SCHEMA = {
     "universe": ["code", "name", "market", "price", "chg", "mktcap", "corp_code", "industry_code", "updated"],
@@ -45,7 +45,7 @@ SCHEMA = {
     "target": ["date", "code", "id", "broker", "opinion", "goal", "price"],      # 증권사별 목표주가(네이버 리포트) — 1년 보관
     "flow_s": ["code", "updated", "json"],      # 종목별 투자자 순매수(네이버, 최근 약 6개월) — 화면이 종목 하나씩 읽는다
     "meta": ["key", "value"],
-    # 인사이트 (butler/insight.py)
+    # 인사이트 (stkler/insight.py)
     "disclosure": ["date", "rcept_no", "code", "name", "market", "cat", "title", "filer", "rm"],
     "research": ["date", "kind", "id", "code", "name", "category", "title", "broker", "reads"],
     "news": ["dt", "office", "oid", "aid", "title", "body"],

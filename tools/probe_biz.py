@@ -1,5 +1,5 @@
 """
-사업정보 수집 시험 — butler/biz.py로 종목 몇 개를 받아 probe_biz/biz_{코드}.json으로 남긴다(시트에 쓰지 않는다).
+사업정보 수집 시험 — stkler/biz.py로 종목 몇 개를 받아 probe_biz/biz_{코드}.json으로 남긴다(시트에 쓰지 않는다).
 
     python tools/probe_biz.py 005930,000660,...      (DART_API_KEY 필요 — Actions의 probe.yml로 돌린다)
 
@@ -13,7 +13,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from butler import biz, dart  # noqa: E402
+from stkler import biz, dart  # noqa: E402
 
 OUT = "probe_biz"
 

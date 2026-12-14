@@ -8,12 +8,15 @@ AI 코딩 에이전트(Claude Code 등)를 위한 프로젝트 가이드. 코드
 ## 프로젝트 개요
 
 상장사를 검색하면 사업·재무·펀더멘탈·밸류에이션·주주환원·주식·컨센서스를 차트로 보여 주고, 스크리너·인사이트를
-함께 제공하는 개인용 기업분석 사이트. 2026-12-10에 새로 만들었다. butler.works와 같은 기능을 목표로 하지만
-**화면 디자인·코드·문구는 독자적으로 작성**한다(그 서비스의 코드·로고·문구·브랜딩·이름을 가져오지 말 것).
+함께 제공하는 개인용 기업분석 사이트. 2026-12-10에 새로 만들었다. 시중 기업분석 서비스와 비슷한 기능을 목표로 하지만
+**화면 디자인·코드·문구는 독자적으로 작성**한다(다른 서비스의 코드·로고·문구·브랜딩·이름을 가져오지 말 것).
+- **이름: Stkler(스티클러)** — 2026-12-14 StkButler에서 바꿨다(다른 서비스 이름과 겹치지 않게). 파이썬 패키지도 `butler/` → `stkler/`.
+  바꿀 수 없는 ID는 옛 이름 그대로 둔다: GCP 프로젝트 ID `stkbutler`, 서비스 계정 `stkbutler-batch@…`, OAuth 클라이언트 `stkbutler-web`.
+  브라우저 저장 키 접두어 `stk:`는 새 이름에도 맞아 그대로 쓴다(사용자 저장값 유지).
 
-- 사이트: https://shinkiyeol9814-droid.github.io/stkbutler/
-- 리포: `shinkiyeol9814-droid/stkbutler` (**공개**)
-- 데이터: 비공개 구글시트 `StkButler_DB` (ID는 `docs/config.js` — 공개돼도 되는 값. 접근은 시트 공유가 막는다)
+- 사이트: https://shinkiyeol9814-droid.github.io/stkler/
+- 리포: `shinkiyeol9814-droid/stkler` (**공개**)
+- 데이터: 비공개 구글시트 `Stkler_DB` (ID는 `docs/config.js` — 공개돼도 되는 값. 접근은 시트 공유가 막는다)
 - 자매 프로젝트: `D:\Claude\kosdaq-surge` (거래대금 급증·투신·종합 수급). 나중에 합칠 수 있게 Python 3.12·requests,
   GitHub Actions + Pages 구조를 맞췄다. 그 화면은 이 앱 안에 iframe으로 들어온다(아래 '수급·급증').
 
@@ -68,15 +71,15 @@ AI 코딩 에이전트(Claude Code 등)를 위한 프로젝트 가이드. 코드
 | 경로 | 역할 |
 |---|---|
 | `batch.py` | 배치 진입점. `--steps all\|a,b` `--codes 005930,...`. 단계별 try/except — 한 단계가 죽어도 다음 단계(특히 build)는 돈다 |
-| `butler/naver.py` | 네이버 공개 API: 시총순 목록, 종목 요약(integration), 요약재무, 월봉. `pmap`(스레드 8) |
-| `butler/dart.py` | DART OpenAPI: 고유번호, 다중회사 주요계정, 전체 재무제표, 배당, 기업개요, 주식수, 직원·임원. 호출 수 `CALLS` |
-| `butler/store.py` | 저장소. `SCHEMA`(탭 → 헤더), `LocalStore`(local_db/*.csv) / `SheetStore`(gspread), `Meta`(진행 상태) |
-| `butler/build.py` | 원본 탭 → 종목별 JSON(`company` 탭) + 스크리너 표(`screen`) + 투자신호(`signal`) |
-| `butler/screen.py` | 스크리너 지표 계산. **`COLS`가 screen 탭 헤더** |
-| `butler/signals.py` | 투자신호 규칙 |
-| `butler/trade.py` · `butler/trade_items.py` | 관세청 품목별 수출(data.go.kr, `DATA_GO_KR_KEY`) · HS코드 ↔ 관련 종목 카탈로그(사용자의 stockapp2에서 옮김) |
-| `butler/biz.py` | 사업정보: 정기보고서 원문(document.xml)에서 부문별 매출·수주잔고·가동률·관련 표. 수주잔고·가동률 해석은 사용자의 Stockapp `dart_fin.py`를 옮김 |
-| `butler/insight.py` | 공시·리포트·뉴스·업종·지수·환율·경제지표 수집, 시장심리 지수 계산 |
+| `stkler/naver.py` | 네이버 공개 API: 시총순 목록, 종목 요약(integration), 요약재무, 월봉. `pmap`(스레드 8) |
+| `stkler/dart.py` | DART OpenAPI: 고유번호, 다중회사 주요계정, 전체 재무제표, 배당, 기업개요, 주식수, 직원·임원. 호출 수 `CALLS` |
+| `stkler/store.py` | 저장소. `SCHEMA`(탭 → 헤더), `LocalStore`(local_db/*.csv) / `SheetStore`(gspread), `Meta`(진행 상태) |
+| `stkler/build.py` | 원본 탭 → 종목별 JSON(`company` 탭) + 스크리너 표(`screen`) + 투자신호(`signal`) |
+| `stkler/screen.py` | 스크리너 지표 계산. **`COLS`가 screen 탭 헤더** |
+| `stkler/signals.py` | 투자신호 규칙 |
+| `stkler/trade.py` · `stkler/trade_items.py` | 관세청 품목별 수출(data.go.kr, `DATA_GO_KR_KEY`) · HS코드 ↔ 관련 종목 카탈로그(사용자의 stockapp2에서 옮김) |
+| `stkler/biz.py` | 사업정보: 정기보고서 원문(document.xml)에서 부문별 매출·수주잔고·가동률·관련 표. 수주잔고·가동률 해석은 사용자의 Stockapp `dart_fin.py`를 옮김 |
+| `stkler/insight.py` | 공시·리포트·뉴스·업종·지수·환율·경제지표 수집, 시장심리 지수 계산 |
 | `tools/probe_biz.py` | 사업정보 수집 시험(`probe.yml`, 시트에 안 씀) — 결과 JSON을 docs/local에 두면 화면 확인 |
 | `tools/export_local.py` | local_db → docs/local/*.json (로그인 없는 로컬 미리보기용) |
 | `docs/index.html` | 로그인 화면 + 앱 틀(사이드바 메뉴 3묶음) |
@@ -164,8 +167,8 @@ AI 코딩 에이전트(Claude Code 등)를 위한 프로젝트 가이드. 코드
 ### ⚠️ 시각은 cron-job.org가 정한다 (`scheduler.yml`, 2026-12-11)
 GitHub 자체 `schedule`은 믿을 수 없다 — 2026-12-10 18:00 UTC(03:00 KST) 새벽 배치가 **아예 발화하지 않았다**
 (자매 프로젝트 Stkapp에서도 7~10시간 지연을 실측). 그래서:
-- cron-job.org 잡 **`stkbutler_tick`** 하나가 매일 KST 시 {3, 8, 12, 16, 19} × 분 {0, 30}에
-  `POST https://api.github.com/repos/shinkiyeol9814-droid/stkbutler/dispatches` 본문 `{"event_type": "tick"}`을 보낸다.
+- cron-job.org 잡 **`stkler_tick`** 하나가 매일 KST 시 {3, 8, 12, 16, 19} × 분 {0, 30}에
+  `POST https://api.github.com/repos/shinkiyeol9814-droid/stkler/dispatches` 본문 `{"event_type": "tick"}`을 보낸다.
   (Stkapp에서 안 쓰게 된 `run_surge_batch` 잡을 이름·주소를 바꿔 재활용.) 토큰은 fine-grained, Contents: Read and write,
   **cron-job.org에만** 있다 — 리포·시크릿에 넣지 말 것.
 - `scheduler.yml`이 KST 시각을 보고 ±15분 안의 칸만 실행: 매일 03:00 → nightly, 평일 08:30·12:30·16:30·19:30 → insight.
@@ -207,13 +210,13 @@ GitHub 자체 `schedule`은 믿을 수 없다 — 2026-12-10 18:00 UTC(03:00 KST
   probe.yml 입력 `seg=1`로 못 찾은 보고서의 표를 찍어 볼 수 있다.
 
 ### 스크리너 (`screen` 탭)
-- **키 이름은 세 곳이 같아야 한다:** `butler/screen.py`의 `COLS`·`row()`, `docs/screener.js`의 `M`. 하나만 바꾸면 필터가 조용히 빈다.
+- **키 이름은 세 곳이 같아야 한다:** `stkler/screen.py`의 `COLS`·`row()`, `docs/screener.js`의 `M`. 하나만 바꾸면 필터가 조용히 빈다.
 - TTM = 최근 4개 분기 합(DART). DART가 없으면 네이버 분기 4개, 그것도 없으면 네이버 최근 연간. 성장률은 1년 전 TTM과 비교.
 - 기간 수익률은 **월말 종가** 대비 현재가(일봉을 저장하지 않는다). 1주 수익률이 없는 이유.
 - 값이 없는 종목은 그 필터에서 빠진다(화면에 안내 문구).
 - 필터 상태·내 필터는 localStorage(`scr:*`). 서버에 저장하지 않는다.
 
-### 투자신호 (`butler/signals.py`)
+### 투자신호 (`stkler/signals.py`)
 - **숫자로 확인되는 사실만.** "~할 수 있는가?" 같은 전망·해석·매수 권유 문구를 넣지 말 것(화면에도 '권유 아님' 안내).
 - company JSON `CH`(컨센서스 이력)는 `[날짜, 기간, 영업이익, EPS, 목표가, 매출]` — 매출은 2026-12-14 끝에 붙였다. 앞 열 순서를 바꾸면 signals.py·화면이 깨진다.
   `SH`는 `[연도, 발행, 자기, 유통, 최대주주 지분율%]`, `HD`는 `{y, d:[[이름, 관계, 주식수, 지분율%]]}`.
@@ -330,7 +333,7 @@ python -m http.server 8000 --directory docs                                    #
 
 ## 확인할 곳
 
-- 실행 기록: https://github.com/shinkiyeol9814-droid/stkbutler/actions — 단계마다 "단계: 건수"와 걸린 초가 찍힌다.
+- 실행 기록: https://github.com/shinkiyeol9814-droid/stkler/actions — 단계마다 "단계: 건수"와 걸린 초가 찍힌다.
   `!! 단계 실패:`가 있으면 그 단계만 실패한 것(다음 단계는 돌았다).
 - `docs/status.json`: 마지막 새벽 배치 시각과 요약.
 - GCP 콘솔(프로젝트 `stkbutler`) → Google 인증 플랫폼: 게시 상태·사용자 수(100명 한도).

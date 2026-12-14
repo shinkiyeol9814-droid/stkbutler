@@ -8,7 +8,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from butler import biz, dart  # noqa: E402
+from stkler import biz, dart  # noqa: E402
 import batch  # noqa: E402
 
 out = Path("probe_biz")

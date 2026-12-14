@@ -1,7 +1,7 @@
 """
 수출실적 — 관세청 품목별 수출입실적(data.go.kr, 키 DATA_GO_KR_KEY).
 
-품목(HS 10자리) ↔ 관련 상장종목 연결은 butler/trade_items.py(사용자의 stockapp2 카탈로그를 옮긴 것).
+품목(HS 10자리) ↔ 관련 상장종목 연결은 stkler/trade_items.py(사용자의 stockapp2 카탈로그를 옮긴 것).
 이 값은 **그 회사의 실적이 아니라 국가 전체의 해당 품목 수출**이다 — 화면에도 그렇게 적는다.
 
 API에서 알아낸 것 (stockapp2 ui_trade.py에서 옮김)
@@ -17,7 +17,7 @@ import xml.etree.ElementTree as ET
 import requests
 from requests.adapters import HTTPAdapter
 
-from butler.trade_items import TRADE_ITEMS
+from stkler.trade_items import TRADE_ITEMS
 
 URL = "https://apis.data.go.kr/1220000/Itemtrade/getItemtradeList"
 _HTTP = requests.Session()

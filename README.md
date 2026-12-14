@@ -1,4 +1,4 @@
-# StkButler
+# Stkler (스티클러)
 
 종목을 검색하면 **사업정보 · 재무정보 · 펀더멘탈 · 밸류에이션 · 주주환원 · 주식정보 · 컨센서스**를 차트로 보여 주는 개인용 기업분석 사이트.
 데이터 시트를 공유받은 구글 계정만 볼 수 있다. 기본 다크 모드(사이드바 아래에서 라이트 전환).
@@ -24,12 +24,12 @@
 
 | 항목 | 값 / 상태 |
 |---|---|
-| 데이터 시트 | `StkButler_DB` (ID는 `docs/config.js`) |
+| 데이터 시트 | `Stkler_DB` (ID는 `docs/config.js`) |
 | GCP 프로젝트 | `stkbutler` — Google Sheets API 사용 |
 | 배치용 서비스 계정 | `stkbutler-batch@stkbutler.iam.gserviceaccount.com` (시트 편집자) |
 | 로그인용 OAuth 클라이언트 | `stkbutler-web` (승인된 원본: github.io, localhost:8000) — 동의 화면 *게시됨*, 개인정보처리방침 `docs/privacy.html` |
 | GitHub 시크릿 | `GCP_SA_JSON`, `SHEET_ID`, `DART_API_KEY`(직접 발급 후 등록), `DATA_GO_KR_KEY`(data.go.kr 관세청 품목별 수출입실적 — 없으면 수출 단계만 건너뜀) |
-| 정기 실행 | cron-job.org 잡 `stkbutler_tick` → `repository_dispatch`(tick) → `scheduler.yml` (아래) |
+| 정기 실행 | cron-job.org 잡 `stkler_tick` → `repository_dispatch`(tick) → `scheduler.yml` (아래) |
 
 ## 정기 실행 (cron-job.org)
 
@@ -37,7 +37,7 @@ GitHub 자체 예약 실행은 몇 시간씩 늦거나 빠진다(2026-12-10 새�
 
 | 항목 | 값 |
 |---|---|
-| URL · 방식 | `POST https://api.github.com/repos/shinkiyeol9814-droid/stkbutler/dispatches` |
+| URL · 방식 | `POST https://api.github.com/repos/shinkiyeol9814-droid/stkler/dispatches` |
 | 본문 | `{"event_type": "tick"}` |
 | 헤더 | `Accept: application/vnd.github+json`, `Authorization: Bearer <fine-grained 토큰, Contents: Read and write>` |
 | 일정 | 매일, Asia/Seoul, 시 3·8·12·16·19 × 분 0·30 |

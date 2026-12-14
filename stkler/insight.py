@@ -14,7 +14,7 @@ import math
 import re
 from datetime import datetime, timedelta, timezone
 
-from butler import naver
+from stkler import naver
 
 KST = timezone(timedelta(hours=9))
 M = "https://m.stock.naver.com"

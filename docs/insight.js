@@ -1,4 +1,4 @@
-// 인사이트 — 피드·공시·리포트·뉴스·투자신호·업종·시장. 데이터는 배치가 시트에 쌓은 탭(butler/insight.py).
+// 인사이트 — 피드·공시·리포트·뉴스·투자신호·업종·시장. 데이터는 배치가 시트에 쌓은 탭(stkler/insight.py).
 (() => {
   "use strict";
   const TABS = [["feed", "피드"], ["disclosure", "공시·IR"], ["research", "리포트"], ["news", "뉴스"], ["signal", "투자신호"],

@@ -1,7 +1,7 @@
 """
 trade_items.py — 수출입 세부품목 카탈로그 (HS코드 ↔ 관련 상장종목).
 
-※ 사용자의 stockapp2/trade_items.py를 그대로 옮겼다(2026-12-12). StkButler에서는 butler/trade.py가
+※ 사용자의 stockapp2/trade_items.py를 그대로 옮겼다(2026-12-12). Stkler에서는 stkler/trade.py가
   HS코드별 월 수출을 받고, build가 '관련 상장종목' 이름이 종목명과 **정확히 같은** 품목을 그 종목에 붙인다.
   상장사가 아닌 이름(SK온·삼성디스플레이 등)은 그냥 안 붙는다. 품목을 늘리면 다음 배치가 그 코드만 2017년부터 받는다.
 

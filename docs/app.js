@@ -1,4 +1,4 @@
-/* StkButler — 순수 JS(빌드 도구 없음) + ECharts.
+/* Stkler — 순수 JS(빌드 도구 없음) + ECharts.
  * 데이터: 구글 로그인(읽기 전용 권한) 후 Sheets API로 시트를 직접 읽는다. 로컬(?local)은 docs/local/*.json.
  * 라우팅: #/<code>/<tab>   예) #/005930/finance
  */
@@ -1442,7 +1442,7 @@
     bizCards(view, co, sub);
   }
 
-  /** 사업정보 — 정기보고서 원문에서 뽑은 부문·지역별 매출, 수주잔고, 가동률, 연구개발비, 자회사 (butler/biz.py) */
+  /** 사업정보 — 정기보고서 원문에서 뽑은 부문·지역별 매출, 수주잔고, 가동률, 연구개발비, 자회사 (stkler/biz.py) */
   async function bizCards(view, co, sub) {
     const code = co.code;
     const box = document.createElement("div");

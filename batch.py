@@ -13,7 +13,7 @@
   dart_full : 사업보고서 전체 재무제표·배당·기업개요 — 하루 호출 한도 안에서 시총 큰 종목부터 백필
   dart_emp  : 직원·임원 현황(최근 네 해) — 남은 호출 몫으로
   disclosure, research, news, sector, market : 인사이트(공시·리포트·뉴스·업종·시장지표)
-  export    : 관세청 품목별 수출(HS ↔ 관련 종목, butler/trade_items.py) — 처음 2017년부터, 이후 최근 13개월
+  export    : 관세청 품목별 수출(HS ↔ 관련 종목, stkler/trade_items.py) — 처음 2017년부터, 이후 최근 13개월
   build     : 화면용 JSON 묶음(company 탭) + 스크리너 지표(screen) + 투자신호(signal)
 
 과거 데이터는 바뀌지 않는다고 보고 '없는 것만' 받는다. 그래서 첫 백필 뒤로는 빠르다.
@@ -26,9 +26,9 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 
-from butler import biz, dart, insight, naver, trade
-from butler.build import build_all
-from butler.store import Meta, open_store
+from stkler import biz, dart, insight, naver, trade
+from stkler.build import build_all
+from stkler.store import Meta, open_store
 
 KST = timezone(timedelta(hours=9))
 FIRST_YEAR = 2015
@@ -794,7 +794,7 @@ def step_disclosure(st, meta, codes):
 
 
 def step_biz(st, meta, codes):
-    """사업정보 — 정기보고서 원문의 부문별 매출·수주잔고·가동률·관련 표 (butler/biz.py).
+    """사업정보 — 정기보고서 원문의 부문별 매출·수주잔고·가동률·관련 표 (stkler/biz.py).
     원문 한 건이 DART에서 30초 안팎 걸린다(2026-12-12 실측) → 두 단계로 나눠 시총 큰 순으로 채운다.
       1단계: 보고서 목록 + 최신 보고서 + 최신·3년 전 사업보고서 (부문 매출 6년, 원문 표, 수주잔고·가동률 1~2점)
       2단계: 1단계가 전 종목에 끝난 뒤 최근 8건 + 6·9년 전 사업보고서 (분기 추이, 부문 매출 12년)
