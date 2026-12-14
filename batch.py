@@ -483,6 +483,82 @@ def step_dart_emp(st, meta, codes):
 
 
 # ---------------------------------------------------------------- 7. 인사이트 (낮에도 몇 번 돈다: insight.yml)
+# ---------------------------------------------------------------- 6-1. dart_holder
+HOLDER_YEARS = 6        # 주식수·최대주주 지분율 추이를 받을 해 수(최신 해부터 전 종목 → 한 해씩 뒤로)
+
+
+def step_dart_holder(st, meta, codes):
+    """연도별 발행·자기·유통주식수와 최대주주(+특수관계인) 지분율 → shares_y, 최신 해의 주주 목록 → holder.
+    종목·연도당 2회(stockTotqySttus·hyslrSttus). 최신 해를 전 종목에 먼저 받고, 남은 몫으로 지난 해."""
+    if not has_dart():
+        print("dart_holder: DART_API_KEY 없음 — 건너뜀")
+        return
+    uni = [u for u in load_universe(st, codes) if u.get("corp_code")]
+    have = {(str(r["code"]).zfill(6), str(r["year"])) for r in st.read("shares_y")}
+    hold = {}                                             # code → (연도, [행])
+    for r in st.read("holder"):
+        c = str(r["code"]).zfill(6)
+        y = int(float(r["year"]))
+        if c not in hold or hold[c][0] < y:
+            hold[c] = (y, [])
+        if hold[c][0] == y:
+            hold[c][1].append(r)
+    empty = set(meta.get("dart_holder_empty", []))
+    fy = _latest_fy()
+    jobs = [(u, y) for y in range(fy, fy - HOLDER_YEARS, -1) for u in uni
+            if (u["code"], str(y)) not in have and f"{u['code']}:{y}" not in empty]
+    log(f"dart_holder: 받을 (종목, 연도) {len(jobs)}개")
+    rows, n, mark, pos, dirty = [], 0, dart.CALLS, 0, False
+
+    def flush():
+        nonlocal n, mark, dirty
+        if rows:
+            log(f"dart_holder: {pos}/{len(jobs)}까지 · 이번 +{len(rows)}행")
+        st.append("shares_y", rows)
+        if dirty:
+            st.replace("holder", [r for _, rs in hold.values() for r in rs])
+            dirty = False
+        meta.set("dart_holder_empty", sorted(empty))
+        meta.save()
+        n += len(rows)
+        rows.clear()
+        mark = dart.CALLS
+
+    def one(job):
+        u, y = job
+        sh = dart.shares(u["corp_code"], y)
+        total, lst = dart.holders(u["corp_code"], y)
+        return u["code"], y, sh, total, lst
+
+    try:
+        for i in range(0, len(jobs), DART_WORKERS):
+            pos = i
+            if dart_stop():
+                print(f"dart_holder: 오늘 몫을 다 써서 {pos}/{len(jobs)}에서 멈춤 — 내일 이어서")
+                break
+            if dart.CALLS - mark >= FLUSH_CALLS:
+                flush()
+            results = par(one, jobs[i:i + DART_WORKERS])
+            for r in results:
+                if not isinstance(r, tuple):
+                    continue
+                c, y, sh, total, lst = r
+                if not sh and total is None:
+                    empty.add(f"{c}:{y}")
+                    continue
+                rows.append({"code": c, "year": y, **sh, "major_ratio": total})
+                if lst and (c not in hold or hold[c][0] <= y):
+                    hold[c] = (y, [{"code": c, "year": y, "name": a, "relate": b, "shares": s, "ratio": t} for a, b, s, t in lst])
+                    dirty = True
+            pos = min(i + DART_WORKERS, len(jobs))
+            raise_limit(results)
+    except dart.RateLimited:
+        print("dart_holder: DART 하루 한도 도달 — 내일 이어서")
+    finally:
+        flush()
+    print(f"dart_holder: +{n}행 (DART 누적 {dart.CALLS}회)")
+
+
 def _merge(old, new, key, keep):
     d = {key(r): r for r in old}
     d.update({key(r): r for r in new})
@@ -686,6 +762,7 @@ def step_export(st, meta, codes):
 STEPS = {
     "universe": step_universe, "snapshot": step_snapshot, "prices": step_prices,
     "dart_q": step_dart_q, "biz": step_biz, "dart_full": step_dart_full, "dart_emp": step_dart_emp,
+    "dart_holder": step_dart_holder,
     "disclosure": step_disclosure, "research": step_research, "news": step_news,
     "sector": step_sector, "market": step_market, "export": step_export,
 }

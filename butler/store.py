@@ -34,6 +34,8 @@ SCHEMA = {
                      "issued", "treasury", "float", "description", "updated"],
     "consensus_hist": ["date", "code", "period", "revenue", "op", "np", "eps", "target_price"],
     "employee": ["code", "year", "emp", "emp_f", "salary_total", "salary_avg", "execs"],
+    "shares_y": ["code", "year", "issued", "treasury", "float", "major_ratio"],   # 연도별 주식수·최대주주 지분율(사업보고서)
+    "holder": ["code", "year", "name", "relate", "shares", "ratio"],              # 최대주주·특수관계인 — 종목마다 최신 연도만
     "meta": ["key", "value"],
     # 인사이트 (butler/insight.py)
     "disclosure": ["date", "rcept_no", "code", "name", "market", "cat", "title", "filer", "rm"],

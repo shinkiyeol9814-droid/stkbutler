@@ -259,6 +259,27 @@ def shares(corp_code, year):
     return {}
 
 
+def holders(corp_code, year):
+    """최대주주 및 특수관계인 (사업보고서, 보통주) → (합계 지분율 %, [[이름, 관계, 주식수, 지분율 %]]) — 없으면 (None, [])."""
+    rows = _get("hyslrSttus.json", corp_code=corp_code, bsns_year=str(year), reprt_code="11011")
+    out, total = [], None
+    for r in rows if isinstance(rows, list) else []:
+        knd = re.sub(r"\s+", "", r.get("stock_knd") or "")
+        if knd and "보통" not in knd and "의결권있는" not in knd:
+            continue
+        nm = re.sub(r"\s+", " ", r.get("nm") or "").strip()
+        sh, rt = amt(r.get("trmend_posesn_stock_co")), amt(r.get("trmend_posesn_stock_qota_rt"))
+        if nm.replace(" ", "") in ("계", "합계", "총계", "소계"):
+            total = rt if total is None else total
+            continue
+        if nm and nm != "-" and (sh or rt):
+            out.append([nm[:30], re.sub(r"\s+", "", r.get("relate") or "")[:12], sh, rt])
+    if total is None and out:
+        total = round(sum(x[3] or 0 for x in out), 2)
+    out.sort(key=lambda x: -(x[3] or 0))
+    return total, out[:20]
+
+
 # ---------------------------------------------------------------- 직원·임원 (사업보고서)
 def employees(corp_code, year):
     """직원 현황 합계 — {emp, emp_f, salary_total(원), salary_avg(원)} 또는 {}."""

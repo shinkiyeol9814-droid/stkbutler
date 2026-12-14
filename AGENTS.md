@@ -112,7 +112,7 @@ AI 코딩 에이전트(Claude Code 등)를 위한 프로젝트 가이드. 코드
 
 ## 배치 단계와 시각
 
-`batch.py --steps all` 순서: universe → snapshot → prices → dart_q → dart_full → dart_emp → disclosure → research
+`batch.py --steps all` 순서: universe → snapshot → prices → dart_q → dart_full → dart_emp → dart_holder → disclosure → research
 → news → sector → market → export → build. (biz는 dart_q 다음 — 자기 몫 `BIZ_CALLS`(8,000회)를 먼저 쓴다. 새 보고서는 전날 공시 탭에서 찾는다)
 
 | 단계 | 하는 일 | 증분 규칙 |
@@ -123,8 +123,9 @@ AI 코딩 에이전트(Claude Code 등)를 위한 프로젝트 가이드. 코드
 | dart_q | 분기 주요계정(100개사 한 번에) | 없는 (종목, 분기)만. 제출 기한 + 60일 지난 분기는 `meta.dart_q_done`에 넣고 건너뜀 |
 | dart_full | 사업보고서 전체 재무제표·배당·기업개요·주식수 | 앵커 연도(fy, fy−3, …)만 부른다 — 한 번에 3개년이 온다. 시총 큰 순 |
 | dart_emp | 직원·임원 현황(최근 네 해) | 없는 것만. 남은 DART 몫으로 |
+| dart_holder | 연도별 주식수(stockTotqySttus)·최대주주+특수관계인 지분율(hyslrSttus) → `shares_y`, 최신 해 주주 목록 → `holder`(종목마다 최신 해만) | (종목, 연도)당 2회. 최신 해를 전 종목에 먼저, 남은 몫으로 지난 해(`HOLDER_YEARS` 6). 없는 건 `meta.dart_holder_empty` |
 | disclosure | 상장사 공시(코스피 Y·코스닥 K) | 마지막 날짜 하루 전부터 다시 받아 합침. 30일 보관 |
-| biz | 사업정보(정기보고서 원문) → `biz` 탭 (code, updated, lvl, src, json) | 1단계(목록+최근 보고서 5건+최신·3년 전 사업보고서 — 분기·4분기 누적 계산용) 전 종목 → 2단계(최근 12건+6·9년 전). 해석이 바뀌면 `biz.VER`을 올린다(낮은 판은 다시 읽음). 이미 받은 종목은 공시 탭의 새 정기보고서만. `BIZ_MINUTES`(90)·`BIZ_WORKERS`(12)·`BIZ_CALLS`(8,000 — 2026-12-13 늘림, 하룻밤 약 1,050사) |
+| biz | 사업정보(정기보고서 원문) → `biz` 탭 (code, updated, lvl, src, json) | 1단계(목록+최근 보고서 5건+최신·3년 전 사업보고서 — 분기·4분기 누적 계산용) 전 종목 → 2단계(최근 12건+6·9년 전). 해석이 바뀌면 `biz.VER`을 올린다(낮은 판은 다시 읽음 — 3: 부문 영업이익, 2026-12-14). 이미 받은 종목은 공시 탭의 새 정기보고서만. `BIZ_MINUTES`(90)·`BIZ_WORKERS`(12)·`BIZ_CALLS`(8,000 — 2026-12-13 늘림, 하룻밤 약 1,050사) |
 | research / news | 증권사 리포트 / 증시 주요 뉴스 | 합쳐서 90일 / 3일 보관 |
 | sector | 네이버 업종 79개 + 소속 종목, 기간 수익률 | 매번 교체 |
 | market | 코스피·코스닥·원/달러 일별, 시장 폭, 외국인, 시장심리 | 첫 실행 2015년부터, 이후 최근 40일만 다시 받아 합침 |
@@ -194,6 +195,10 @@ GitHub 자체 `schedule`은 믿을 수 없다 — 2026-12-10 18:00 UTC(03:00 KST
 - 부문별 매출: 사업보고서 '매출 및 수주상황'(없으면 '주요 제품')에서 기간 열(제N기·연도·당기/전기)이 2개 이상인 첫 표.
   제N기는 보고서 연도부터 거꾸로 매긴다. 부문 간 내부거래 포함(회사가 그렇게 적는다). 영업이익은 이 장에 없어 아직 없다.
 - 수주잔고: '기초' 열을 잡으면 추이가 일직선 → 기말 열. 합계 행 오타는 개별 합으로 대신(Stockapp에서 겪은 것들).
+- 부문별 영업이익(`oq`, v3): '사업의 내용'에는 없어 **연결재무제표 주석의 영업부문 표**를 읽는다(`biz.seg_profit`). 꼴이 둘 —
+  부문이 열(행에 매출·영업이익)이거나 부문이 행(열에 매출·영업이익). 당기·누적 열만, 합계·조정·내부 열은 버린다.
+  부문 이름은 머리 칸에서 '부문'·'보고부문'·날짜를 뺀 첫 칸. 단일 부문 회사(예: SK하이닉스)는 표가 없다.
+  probe.yml 입력 `seg=1`로 못 찾은 보고서의 표를 찍어 볼 수 있다.
 
 ### 스크리너 (`screen` 탭)
 - **키 이름은 세 곳이 같아야 한다:** `butler/screen.py`의 `COLS`·`row()`, `docs/screener.js`의 `M`. 하나만 바꾸면 필터가 조용히 빈다.
@@ -204,6 +209,8 @@ GitHub 자체 `schedule`은 믿을 수 없다 — 2026-12-10 18:00 UTC(03:00 KST
 
 ### 투자신호 (`butler/signals.py`)
 - **숫자로 확인되는 사실만.** "~할 수 있는가?" 같은 전망·해석·매수 권유 문구를 넣지 말 것(화면에도 '권유 아님' 안내).
+- company JSON `CH`(컨센서스 이력)는 `[날짜, 기간, 영업이익, EPS, 목표가, 매출]` — 매출은 2026-12-14 끝에 붙였다. 앞 열 순서를 바꾸면 signals.py·화면이 깨진다.
+  `SH`는 `[연도, 발행, 자기, 유통, 최대주주 지분율%]`, `HD`는 `{y, d:[[이름, 관계, 주식수, 지분율%]]}`.
 - 서프라이즈는 같은 분기의 마지막 컨센서스(consensus_hist, 주 1회·올해와 내년 추정·2년 보관 — 2026-12-12 월 1회에서 바꿈) 영업이익과 실제 값의 차이 ±10% 이상.
 
 ### 시장심리 지수 (`insight.fear_greed`)
@@ -252,7 +259,7 @@ GitHub 자체 `schedule`은 믿을 수 없다 — 2026-12-10 18:00 UTC(03:00 KST
 
 ## 화면 (`docs/`)
 
-- 라우팅은 해시: `#/` 홈, `#/watch`, `#/{코드}/{탭}/{하위}`(탭: summary·business·finance·fundamental·valuation·return·stock·consensus, 하위 탭은 app.js `SUBS` — 가치평가는 `valuation/sim`, 옛 `#/{코드}/sim`도 받는다), `#/screener`, `#/insight/{feed|disclosure|research|news|signal|sector|market}`,
+- 라우팅은 해시: `#/` 홈, `#/watch`, `#/{코드}/{탭}/{하위}`(탭: summary·business·finance·fundamental·valuation·return·stock·consensus, 하위 탭은 app.js `SUBS` — 가치평가는 `valuation/sim`, 주주현황은 `return/holder`, 옛 `#/{코드}/sim`도 받는다), `#/screener`, `#/insight/{feed|disclosure|research|news|signal|sector|market}`,
   `#/surge` `#/flow` `#/inst`(수급·급증). 사이드바 `data-nav`와 `route()`의 `navKey`가 맞아야 현재 메뉴가 강조된다.
 - 새 화면은 별도 파일에서 `window.STK_PAGES.이름 = async (ctx) => {}`로 등록하고 `index.html`에 스크립트를 넣는다.
   `ctx = {view, api, fmt, esc, LS, sub, css, echarts, charts, onAuth}`. 차트는 `ctx.charts`에 넣어야 화면 전환 때 정리된다.

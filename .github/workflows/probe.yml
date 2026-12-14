@@ -10,6 +10,9 @@ on:
       dump:
         description: "계정 이름 정규식(전체 재무제표 계정 ID 출력, 비우면 안 함)"
         default: ""
+      seg:
+        description: "부문 영업이익을 못 찾은 보고서의 표 출력(1)"
+        default: ""
 
 permissions:
   contents: read
@@ -30,6 +33,7 @@ jobs:
           DART_API_KEY: ${{ secrets.DART_API_KEY }}
           PYTHONUNBUFFERED: "1"
           DUMP_ACCT: ${{ inputs.dump }}
+          DUMP_SEG: ${{ inputs.seg }}
         run: python tools/probe_biz.py "${{ inputs.codes }}"
       - uses: actions/upload-artifact@v4
         if: always()

@@ -60,6 +60,29 @@ def one(code, cm):
             obj["subs"] = {"y": ann[:4], "r": biz.subsidiaries(cc, int(ann[:4]))}
         s = json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
         open(f"{OUT}/biz_{code}.json", "w", encoding="utf-8", newline="\n").write(s)
+        oq = obj.get("oq") or {}
+        print(f"{code}: 부문 영업이익 {len(oq)}/{len(reps)}건 {[(p, v) for p, v in sorted(oq.items())][-1:]}")
+        miss = [r for r in reps if r["period"] not in oq]
+        if os.environ.get("DUMP_SEG") and miss:          # 못 찾은 보고서의 영업부문 근처 표를 찍는다
+            rep = max(miss, key=lambda r: r["period"])
+            txt = biz.document(rep["rcept_no"]) or ""
+            m = re.search(r"<TITLE[^>]*>[^<]*재무제표\s*주석", txt)
+            print(f"  SEG {code} {rep['period']} 주석 {'있음' if m else '없음'}")
+            shown = set()
+            for k in biz._SEGNOTE.finditer(txt, m.start() if m else 0):
+                for tm in biz._TABLE.finditer(txt, k.end(), k.end() + 20000):
+                    if tm.start() in shown or len(shown) >= 4:
+                        continue
+                    g = biz.grid(tm.group(0))
+                    flat = " ".join(" ".join(r) for r in g[:12])
+                    if not re.search(r"영업이익|영업손익|부문이익|부문손익", flat):
+                        continue
+                    shown.add(tm.start())
+                    print(f"  SEG {code} 단위 {biz.unit_mult(txt, tm.start())} 앞글 {biz._txt(txt[max(0, tm.start() - 200):tm.start()])[-80:]!r}")
+                    for r in g[:14]:
+                        print(f"  SEG {code} | " + " | ".join(c[:18] for c in r[:9]))
+                if len(shown) >= 4:
+                    break
         seg = obj.get("seg") or {}
         sq = obj.get("sq") or {}
         print(f"{code}: 보고서 {len(reps)}건 · 부문 {[n for n, _ in (seg[max(seg)] if seg else [])][:5]} 누적 {sorted(sq)}"

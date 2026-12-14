@@ -491,6 +491,153 @@ def _regions_from(txt, start):
     return None
 
 
+# ---------------------------------------------------------------- 부문별 영업이익 (재무제표 주석 '영업부문')
+_SEGNOTE = re.compile(r"영업\s*부문|보고\s*부문|부문\s*정보")
+_OP_ROW = re.compile(r"^(부문|보고부문)?(영업이익|영업손익|영업이익\(손실\)|영업손익\(손실\)|부문이익|부문손익|부문영업이익|부문영업손익|영업\(손\)익)")
+_SALES_ROW = [re.compile(r"^(외부|순|순외부)(고객)?(으로부터의)?(매출|영업수익|수익)"),
+              re.compile(r"^(매출액?|영업수익|수익)$"), re.compile(r"^(총|부문)(매출|영업수익|수익)")]
+_NOT_SEG = re.compile(r"합계|^계$|소계|총계|조정|제거|내부|연결|공통|상계|배부|미배분|전사|consolidat|elimin|total", re.I)
+_PERW = re.compile(r"당\s*기|전\s*기|당\s*분\s*기|전\s*분\s*기|당\s*반\s*기|전\s*반\s*기|누\s*적|3\s*개\s*월|6\s*개\s*월|9\s*개\s*월|제\s*\d+\s*기|20\d{2}\s*년?")
+
+
+def _clean(x):
+    return re.sub(r"[\s\-·ㆍ:：]+", "", x or "")
+
+
+def _pick_period(labels, cols):
+    """당기·누적 열만 남긴다(전기·3개월 열은 버림). 연도가 적힌 표는 가장 늦은 해."""
+    lab = {c: labels[c] for c in cols}
+    yrs = {c: int(m.group(0)) for c in cols for m in [re.search(r"20\d{2}", lab[c])] if m}
+    if len(set(yrs.values())) > 1:
+        top = max(yrs.values())
+        cols = [c for c in cols if yrs.get(c, top) == top]
+    if any(re.search(r"당\s*(기|분\s*기|반\s*기)", lab[c]) for c in cols) and any(re.search(r"전\s*(기|분\s*기|반\s*기)", lab[c]) for c in cols):
+        cols = [c for c in cols if not re.search(r"전\s*(기|분\s*기|반\s*기)", lab[c])]
+    if any("누적" in lab[c].replace(" ", "") for c in cols) and any("3개월" in lab[c].replace(" ", "") for c in cols):
+        cols = [c for c in cols if "3개월" not in lab[c].replace(" ", "")]
+    return cols
+
+
+_GENERIC = re.compile(r"^(구분|부문|보고부문|영업부문|사업부문|보고부문별|부문별|부문명|사업부|보고영업부문)$")
+
+
+def _seg_name(parts):
+    """머리 칸들 → 부문 이름 — '부문'·'보고부문' 같은 머리말, 기간·날짜 글자를 빼고 처음 남는 칸('컴포넌트 / 수동소자…'면 앞 칸)."""
+    for p in parts:
+        q = re.sub(r"\(?\s*(20\d{2}|\d{2})?\s*[.년]\s*\d{1,2}\s*[.월]\s*\d{1,2}\s*일?\s*\)?", "", p)   # 2022. 12. 31
+        q = _PERW.sub("", q).strip(" ()[]:")
+        if not _clean(q) or _GENERIC.match(_clean(q)) or num(q) is not None:
+            continue
+        return _name(q)
+    return ""
+
+
+def _seg_from_grid(g, mult):
+    """표 하나 → [[부문, 매출(억), 영업이익(억)]] | None. 부문이 열(머리)이거나 행(첫 칸)인 두 꼴."""
+    first = next((i for i, r in enumerate(g) if any(num(c) is not None for c in r[1:])), None)
+    if not first:
+        return None
+    width = max(len(r) for r in g)
+    head = g[max(0, first - 3):first]
+    labels, plist = [], []
+    for c in range(width):
+        parts = []
+        for r in head:
+            v = (r[c] if c < len(r) else "").strip()
+            if v and v not in parts:
+                parts.append(v)
+        labels.append(" ".join(parts))
+        plist.append(parts)
+    body = g[first:]
+    eok = lambda v: None if v is None else round(v * mult / 1e8, 1)
+    def lead(r):                                  # 숫자 앞의 마지막 글자 칸('부문 | (주)LG | 588,220' → (주)LG)
+        k = next((i for i, x in enumerate(r) if i and num(x) is not None), len(r))
+        names = [x for x in r[:k] if x.strip() and num(x) is None and not _GENERIC.match(_clean(x))]
+        return _clean(names[-1]) if names else ""
+    # 꼴 B: 머리에 '영업이익' 열 — 행마다 부문
+    hl = [_clean(_PERW.sub("", l)) for l in labels]           # 머리 글자에서 기간 말을 뺀 것('당기 영업이익' → '영업이익')
+    opc = [c for c in range(1, width) if _OP_ROW.search(hl[c])]
+    if opc:
+        opc = _pick_period(labels, opc)
+        sc = []
+        for rx in _SALES_ROW:
+            sc = [c for c in range(1, width) if rx.search(hl[c]) and c not in opc]
+            if sc:
+                break
+        sc = _pick_period(labels, sc) if sc else []
+        out = []
+        for r in body:
+            n = lead(r)
+            if not n or _NOT_SEG.search(n):
+                continue
+            o = num(r[opc[0]]) if opc[0] < len(r) else None
+            s = num(r[sc[0]]) if sc and sc[0] < len(r) else None
+            if o is not None:
+                out.append([_name(n)[:30], eok(s), eok(o)])
+        return out if len(out) >= 2 else None
+    # 꼴 A: 행에 '영업이익' — 열마다 부문
+    oprow = next((r for r in body if _OP_ROW.search(lead(r))), None)
+    if not oprow:
+        return None
+    srow = None
+    for rx in _SALES_ROW:
+        srow = next((r for r in body if rx.search(lead(r)) and "내부" not in lead(r)), None)
+        if srow:
+            break
+    cols = [c for c in range(1, width) if c < len(oprow) and num(oprow[c]) is not None]
+    if _PERW.search(" ".join(labels[c] for c in cols)):
+        cols = _pick_period(labels, cols)
+    out, seen = [], set()
+    for c in cols:
+        n = _seg_name(plist[c])
+        if not n or _NOT_SEG.search(_clean(n)) or n in seen:
+            continue
+        seen.add(n)
+        s = num(srow[c]) if srow and c < len(srow) else None
+        out.append([n[:30], eok(s), eok(num(oprow[c]))])
+    return out if len(out) >= 2 else None
+
+
+def _not_region(rows):
+    """지역별 표(본사 소재지 국가·외국·미주…)를 부문 표로 잘못 잡지 않게."""
+    if not rows:
+        return None
+    reg = sum(1 for n, *_ in rows if _REGION.match(_clean(n)) or re.search(r"국가|외국|지역|소재지", n))
+    return None if reg * 2 >= len(rows) else rows
+
+
+_OP_RAW = re.compile(r"영\s*업\s*(이\s*익|손\s*익|\(\s*손\s*\)\s*익)|부\s*문\s*(이\s*익|손\s*익)")
+
+
+def seg_profit(txt):
+    """부문별 매출·영업이익(이번 보고서 누적) [[부문, 매출, 영업이익]] | None — 연결재무제표 주석의 영업부문 표."""
+    m = re.search(r"<TITLE[^>]*>[^<]*연결\s*재무제표\s*주석", txt) or re.search(r"<TITLE[^>]*>[^<]*재무제표\s*주석", txt)
+    if not m:
+        return None
+    end = re.search(r"<TITLE[^>]*>[^<]*(?<!연결)(?<!연결 )재무제표\s*주석", txt[m.end():]) if "연결" in m.group(0) else None
+    stop = m.end() + end.start() if end else len(txt)
+    seen = set()
+    for k in _SEGNOTE.finditer(txt, m.start(), stop):
+        for tm in _TABLE.finditer(txt, k.end(), stop):     # 끝을 자르면 긴 표가 안 잡힌다 → 시작 위치로 멈춘다
+            if tm.start() > k.end() + 20000:
+                break
+            if tm.start() in seen:
+                continue
+            seen.add(tm.start())
+            if not _OP_RAW.search(tm.group(0)):     # 영업이익 글자가 없는 표는 펼치지 않는다(XBRL 주석은 표가 수백 개)
+                continue
+            g = grid(tm.group(0))
+            if len(g) < 3:
+                continue
+            mult, _ = unit_mult(txt, tm.start())
+            if mult is None:
+                continue
+            got = _not_region(_seg_from_grid(g, mult))
+            if got:
+                return got
+    return None
+
+
 # ---------------------------------------------------------------- 자회사 (타법인 출자현황 API)
 def subsidiaries(corp_code, year):
     """[[법인명, 지분율%, 장부가(억원), 목적, 총자산(억원), 순이익(억원)]] 장부가 큰 순 30개 — 사업보고서 기준. 금액 단위는 원."""
@@ -532,7 +679,7 @@ def parse_name(nm):
     return {"period": f"{m.group(2)}.{m.group(3)}", "annual": m.group(1) == "사업", "nm": re.sub(r"\s+", " ", nm).strip()}
 
 
-VER = 2      # 해석이 바뀌면 올린다 — 낮은 판의 종목은 2단계에서 원문을 다시 읽는다
+VER = 3      # 해석이 바뀌면 올린다(3: 부문 영업이익 2026-12-14) — 낮은 판의 종목은 2단계에서 원문을 다시 읽는다
 
 
 def parse_report(rep, with_tables):
@@ -541,7 +688,8 @@ def parse_report(rep, with_tables):
     if not txt:
         return None
     fy = int(rep["period"][:4])
-    out = {"bl": backlog(txt), "ut": utilization(txt), "seg": segments(txt, fy), "rd": rnd(txt, fy), "reg": regions(txt)}
+    out = {"bl": backlog(txt), "ut": utilization(txt), "seg": segments(txt, fy), "rd": rnd(txt, fy), "reg": regions(txt),
+           "op": seg_profit(txt)}
     if with_tables:
         out["T"] = tables(txt)
     return out
@@ -549,14 +697,15 @@ def parse_report(rep, with_tables):
 
 def merge(obj, rep, got, keep=12):
     """종목 묶음(obj)에 보고서 하나의 결과를 넣는다. 같은 기간은 새 접수번호가 이긴다.
-    보고서별(기간 'YYYY.MM') 값: bl 수주잔고, ut 가동률, sq 부문 매출 누적, rq 연구개발비 누적, gq 지역 매출 누적
+    보고서별(기간 'YYYY.MM') 값: bl 수주잔고, ut 가동률, sq 부문 매출 누적, rq 연구개발비 누적, gq 지역 매출 누적,
+      oq 부문 [매출, 영업이익] 누적(주석 영업부문 — v3)
     사업보고서 다년 값: seg {보고서연도: [[부문, {연도: 값}]]}, rdy {연도: 값}"""
     p = rep["period"]
     obj["ver"] = VER
     obj.setdefault("src", {})[rep["rcept_no"]] = p
     seg, rd, reg = got.get("seg") or {}, got.get("rd") or {}, got.get("reg") or {}
     per = {"bl": got.get("bl"), "ut": got.get("ut"), "sq": seg.get("cur"),
-           "rq": {"v": rd["cur"], "r": rd.get("ratio")} if rd else None, "gq": reg.get("cur")}
+           "rq": {"v": rd["cur"], "r": rd.get("ratio")} if rd else None, "gq": reg.get("cur"), "oq": got.get("op")}
     for k, v in per.items():
         d = obj.setdefault(k, {})
         if v:

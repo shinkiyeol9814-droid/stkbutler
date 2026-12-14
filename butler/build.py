@@ -147,7 +147,7 @@ def export_for(name, ex, fx):
 
 
 # ---------------------------------------------------------------- 묶기
-def build_one(code, uni, snap, info, fin, dq, dy, dv, px, ch, emp=(), xp=None):
+def build_one(code, uni, snap, info, fin, dq, dy, dv, px, ch, emp=(), xp=None, shy=(), hold=()):
     num = lambda d, ks: {k: f(d.get(k)) for k in ks}
     obj = {
         "v": 1, "code": code, "name": uni.get("name"), "market": uni.get("market"),
@@ -164,12 +164,18 @@ def build_one(code, uni, snap, info, fin, dq, dy, dv, px, ch, emp=(), xp=None):
                    [{**r, **{k: f(r.get(k)) for k in r if k not in ("code", "freq", "period", "est")},
                      "est": r.get("est") == "Y"} for r in fin]),
         "P": [[r["ym"], f(r["close"]), f(r.get("foreign_rate"))] for r in sorted(px, key=lambda r: r["ym"])],
-        "CH": [[r["date"], r["period"], f(r.get("op")), f(r.get("eps")), f(r.get("target_price"))]
-               for r in ch],
+        "CH": [[r["date"], r["period"], f(r.get("op")), f(r.get("eps")), f(r.get("target_price")), f(r.get("revenue"))]
+               for r in ch],                             # 끝 열(매출)은 2026-12-14 추가 — 앞 열 순서를 바꾸지 말 것
         "E": [[int(r["year"]), f(r.get("emp")), f(r.get("emp_f")),
                None if f(r.get("salary_avg")) is None else round(f(r["salary_avg"]) / 1e4), f(r.get("execs"))]   # 평균급여 만원
               for r in sorted(emp, key=lambda r: str(r["year"]))],      # 직원·임원 (DART 사업보고서)
+        # 연도별 [연도, 발행주식수, 자기주식수, 유통주식수, 최대주주+특수관계인 지분율%] (DART 사업보고서)
+        "SH": [[int(float(r["year"])), f(r.get("issued")), f(r.get("treasury")), f(r.get("float")), f(r.get("major_ratio"))]
+               for r in sorted(shy, key=lambda r: int(float(r["year"])))],
     }
+    if hold:                                            # 최대주주·특수관계인 목록(최신 해)
+        obj["HD"] = {"y": int(float(hold[0]["year"])),
+                     "d": [[r["name"], r.get("relate") or "", f(r.get("shares")), f(r.get("ratio"))] for r in hold]}
     if xp:
         obj["X"] = xp                                   # 관련 품목 수출(관세청, 국가 전체)
     s = json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
@@ -198,9 +204,9 @@ def build_all(st, codes=None, cache=None, fresh=()):
     uni = {r["code"]: r for r in read("universe")}
     snap = {r["code"]: r for r in read("snapshot")}
     info = {r["code"]: r for r in read("company_info")}
-    fin, dq, dy, dv, px, ch, emp = (group(read(t)) for t in
-                                    ("naver_fin", "dart_q", "dart_y", "dividend", "price_m", "consensus_hist",
-                                     "employee"))
+    fin, dq, dy, dv, px, ch, emp, shy, hold = (group(read(t)) for t in
+                                              ("naver_fin", "dart_q", "dart_y", "dividend", "price_m", "consensus_hist",
+                                               "employee", "shares_y", "holder"))
     sector = {r["code"]: r["sector"] for r in read("industry")}
     ex, fx = export_index(read("export"), read("market"))
     targets = [c for c in uni if not codes or c in codes]
@@ -209,7 +215,7 @@ def build_all(st, codes=None, cache=None, fresh=()):
     for c in targets:
         obj, js = build_one(c, uni[c], snap.get(c, {}), info.get(c, {}), fin.get(c, []), dq.get(c, []),
                             dy.get(c, []), dv.get(c, []), px.get(c, []), ch.get(c, []), emp.get(c, []),
-                            export_for(uni[c].get("name"), ex, fx))
+                            export_for(uni[c].get("name"), ex, fx), shy.get(c, []), hold.get(c, []))
         rows.append({"code": c, "updated": datetime.now(KST).strftime("%Y-%m-%d"), "json": js})
         try:
             sr = screen.row(obj, [{k: f(v) if k != "code" else v for k, v in r.items()} for r in emp.get(c, [])])
