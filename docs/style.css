@@ -373,3 +373,23 @@ a.co { color: var(--accent); font-weight: 600; margin-right: 4px; }
 .hnews .tag { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; text-align: center; }
 input.wish { width: 80px; background: var(--surface2); border: 1px solid var(--line); border-radius: 6px; color: var(--text); padding: 3px 6px; text-align: right; font: inherit; }
 @media (max-width: 900px) { .hgrid { grid-template-columns: 1fr 1fr; } .hgrid2 { grid-template-columns: 1fr; } .hnews a { grid-template-columns: 40px 44px 1fr; } .hnews a span:last-child { grid-column: 1 / -1; } }
+
+/* 기업비교 · 포트폴리오 (v1.20) */
+.cmp-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 4px 0 14px; }
+.cmp-bar .sp { flex: 1; }
+.cmp-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.cmp-chips .chip i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+.cmp-chips .chip button { border: 0; background: none; color: var(--muted); padding: 0 0 0 2px; cursor: pointer; font-size: 14px; }
+.cmp-search { position: relative; width: 220px; }
+.cmp-search input, .pf-add input { width: 100%; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-size: 13px; }
+.cmp-sug { position: absolute; top: 36px; left: 0; right: 0; z-index: 20; list-style: none; margin: 0; padding: 4px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.25); }
+.cmp-sug li { padding: 7px 9px; border-radius: 6px; cursor: pointer; }
+.cmp-sug li:hover { background: var(--accent-soft); }
+.pf-add { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 16px; align-items: center; }
+.pf-add input { width: 140px; }
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin: 6px 0 14px; }
+.kpi { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+.kpi b { display: block; font-size: 18px; margin-top: 4px; font-variant-numeric: tabular-nums; }
+button.link { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 15px; }
+button.link:hover { color: var(--up); }
+td .tag, .data .tag { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }

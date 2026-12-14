@@ -79,7 +79,7 @@ Y_KEYS = ["revenue", "cogs", "sga", "op", "np", "np_ctrl", "assets", "liabilitie
           "cash", "cfo", "cfi", "cff", "capex", "div_paid", "buyback",
           "gp", "fin_inc", "fin_cost", "pretax", "tax", "cur_assets", "st_fin", "recv", "inv", "ncur_assets", "ppe",
           "intang", "cur_liab", "ncur_liab", "borrow_st", "borrow_cl", "bonds", "borrow_lt", "retained", "dep",
-          "amort", "capex_int"]
+          "amort", "capex_int", "equity_inc", "oth_inc", "oth_cost", "inv_prop", "assoc", "goodwill", "payable"]
 
 
 def years(full, main_q, divs):
@@ -147,7 +147,11 @@ def export_for(name, ex, fx):
 
 
 # ---------------------------------------------------------------- 묶기
-def build_one(code, uni, snap, info, fin, dq, dy, dv, px, ch, emp=(), xp=None, shy=(), hold=()):
+OY_KEYS = ["exec_n", "exec_total", "exec_avg", "ts_begin", "ts_acq", "ts_disp", "ts_burn", "ts_end",
+           "mr_holders", "mr_holders_rate", "mr_shares_rate"]
+
+
+def build_one(code, uni, snap, info, fin, dq, dy, dv, px, ch, emp=(), xp=None, shy=(), hold=(), oy=(), tg=()):
     num = lambda d, ks: {k: f(d.get(k)) for k in ks}
     obj = {
         "v": 1, "code": code, "name": uni.get("name"), "market": uni.get("market"),
@@ -163,7 +167,8 @@ def build_one(code, uni, snap, info, fin, dq, dy, dv, px, ch, emp=(), xp=None, s
                     "eps", "per", "bps", "pbr", "dps"],
                    [{**r, **{k: f(r.get(k)) for k in r if k not in ("code", "freq", "period", "est")},
                      "est": r.get("est") == "Y"} for r in fin]),
-        "P": [[r["ym"], f(r["close"]), f(r.get("foreign_rate"))] for r in sorted(px, key=lambda r: r["ym"])],
+        # [월, 종가, 외국인 지분율, 거래량] — 거래량은 2026-12-14 끝에 붙였다(앞 열 순서를 바꾸지 말 것)
+        "P": [[r["ym"], f(r["close"]), f(r.get("foreign_rate")), f(r.get("volume"))] for r in sorted(px, key=lambda r: r["ym"])],
         "CH": [[r["date"], r["period"], f(r.get("op")), f(r.get("eps")), f(r.get("target_price")), f(r.get("revenue"))]
                for r in ch],                             # 끝 열(매출)은 2026-12-14 추가 — 앞 열 순서를 바꾸지 말 것
         "E": [[int(r["year"]), f(r.get("emp")), f(r.get("emp_f")),
@@ -173,6 +178,12 @@ def build_one(code, uni, snap, info, fin, dq, dy, dv, px, ch, emp=(), xp=None, s
         "SH": [[int(float(r["year"])), f(r.get("issued")), f(r.get("treasury")), f(r.get("float")), f(r.get("major_ratio"))]
                for r in sorted(shy, key=lambda r: int(float(r["year"])))],
     }
+    if oy:                                              # 연도별 임원 보수(원)·자기주식 변동(주)·소액주주 (DART 사업보고서)
+        obj["OY"] = table(["y"] + OY_KEYS, [{"y": int(float(r["year"])), **{k: f(r.get(k)) for k in OY_KEYS}}
+                                            for r in sorted(oy, key=lambda r: int(float(r["year"])))])
+    if tg:                                              # 증권사별 목표주가 [날짜, 증권사, 의견, 목표가, 작성일 주가] (최근 1년)
+        obj["TG"] = [[str(r["date"]), r.get("broker") or "", r.get("opinion") or "", f(r.get("goal")), f(r.get("price"))]
+                     for r in sorted(tg, key=lambda r: str(r["date"]))][-80:]
     if hold:                                            # 최대주주·특수관계인 목록(최신 해)
         obj["HD"] = {"y": int(float(hold[0]["year"])),
                      "d": [[r["name"], r.get("relate") or "", f(r.get("shares")), f(r.get("ratio"))] for r in hold]}
@@ -204,9 +215,10 @@ def build_all(st, codes=None, cache=None, fresh=()):
     uni = {r["code"]: r for r in read("universe")}
     snap = {r["code"]: r for r in read("snapshot")}
     info = {r["code"]: r for r in read("company_info")}
-    fin, dq, dy, dv, px, ch, emp, shy, hold = (group(read(t)) for t in
-                                              ("naver_fin", "dart_q", "dart_y", "dividend", "price_m", "consensus_hist",
-                                               "employee", "shares_y", "holder"))
+    fin, dq, dy, dv, px, ch, emp, shy, hold, oy = (group(read(t)) for t in
+                                                  ("naver_fin", "dart_q", "dart_y", "dividend", "price_m", "consensus_hist",
+                                                   "employee", "shares_y", "holder", "own_y"))
+    tg = group([{**r, "code": str(r.get("code") or "").zfill(6)} for r in read("target")])
     sector = {r["code"]: r["sector"] for r in read("industry")}
     ex, fx = export_index(read("export"), read("market"))
     targets = [c for c in uni if not codes or c in codes]
@@ -215,7 +227,8 @@ def build_all(st, codes=None, cache=None, fresh=()):
     for c in targets:
         obj, js = build_one(c, uni[c], snap.get(c, {}), info.get(c, {}), fin.get(c, []), dq.get(c, []),
                             dy.get(c, []), dv.get(c, []), px.get(c, []), ch.get(c, []), emp.get(c, []),
-                            export_for(uni[c].get("name"), ex, fx), shy.get(c, []), hold.get(c, []))
+                            export_for(uni[c].get("name"), ex, fx), shy.get(c, []), hold.get(c, []), oy.get(c, []),
+                            tg.get(c, []))
         rows.append({"code": c, "updated": datetime.now(KST).strftime("%Y-%m-%d"), "json": js})
         try:
             sr = screen.row(obj, [{k: f(v) if k != "code" else v for k, v in r.items()} for r in emp.get(c, [])])

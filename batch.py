@@ -21,6 +21,7 @@
 import argparse
 import json
 import os
+import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
@@ -136,6 +137,8 @@ def step_snapshot(st, meta, codes):
     covered = [u["code"] for u, s in zip(uni, snaps) if s and s.get("target_price")]
     cons = dict(zip(covered, naver.pmap(naver.consensus, covered, workers=8)))
     print(f"snapshot: 추정치 3개년 {sum(1 for v in cons.values() if v)}/{len(covered)}종목")
+    qcons = dict(zip(covered, naver.pmap(lambda c: naver.consensus(c, 1), covered, workers=8)))   # 분기 추정 3분기
+    print(f"snapshot: 분기 추정치 {sum(1 for v in qcons.values() if v)}/{len(covered)}종목")
 
     snap_rows, fin_rows, desc = [], [], {}
     for u, s, f in zip(uni, snaps, fins):
@@ -145,14 +148,16 @@ def step_snapshot(st, meta, codes):
             snap_rows.append({**s, "market": u["market"], "price": u.get("price"), "chg": u.get("chg"),
                               "mktcap": u.get("mktcap"), "updated": now_str()})
         if f:
-            wise = cons.get(u["code"]) or []
+            wise, qwise = cons.get(u["code"]) or [], qcons.get(u["code"]) or []
             for freq, rows in (("Y", f[0]), ("Q", f[1])):
                 for r in rows:
-                    if freq == "Y" and r.get("est") and wise:      # 연간 추정은 3개년 쪽으로 바꾼다
+                    if r.get("est") and (wise if freq == "Y" else qwise):   # 추정은 컨센서스 3개년·3분기 쪽으로 바꾼다
                         continue
                     fin_rows.append({"code": u["code"], "freq": freq, **r})
             for r in wise:
                 fin_rows.append({"code": u["code"], "freq": "Y", **r})
+            for r in qwise:
+                fin_rows.append({"code": u["code"], "freq": "Q", **r})
     merge_replace(st, "snapshot", snap_rows, codes)
     merge_replace(st, "naver_fin", fin_rows, codes)
     if not codes:
@@ -309,7 +314,8 @@ def step_dart_full(st, meta, codes):
     old_y = st.read("dart_y")
     # 항목을 늘린 뒤(fv) 옛 줄은 없는 것으로 본다 → 다시 받아 붙이고, 끝에 (종목, 연도)마다 마지막 줄만 남긴다
     have_y = {(r["code"], r["year"]) for r in old_y if int(float(r.get("fv") or 0)) >= dart.FULL_VER}
-    stale = len({(r["code"], r["year"]) for r in old_y}) - len(have_y)
+    old_keys = {(r["code"], r["year"]) for r in old_y}
+    stale = len(old_keys) - len(have_y)
     if stale:
         log(f"dart_full: 항목이 늘어 다시 받을 연도 {stale}개(종목×연도)")
     have_d = {(r["code"], r["year"]) for r in st.read("dividend")}
@@ -356,7 +362,12 @@ def step_dart_full(st, meta, codes):
     def one(u):                      # 한 회사 몫 — 스레드에서 돈다. 공유 상태는 읽기만 하고 결과를 돌려준다
         c, cc = u["code"], u["corp_code"]
         ys, ds, emp_keys, rec = {}, {}, [], None
+        upgraded = False             # 항목이 늘어 다시 받는 연도(fv 낮은 줄)는 밤마다 종목당 기준 연도 하나만 — 몫을 나눠 쓴다
         for y in anchors:
+            if (c, str(y)) in old_keys and (c, str(y)) not in have_y:
+                if upgraded:
+                    continue
+                upgraded = True
             if (c, str(y)) not in have_y and f"{c}:{y}:f" not in empty:
                 res = dart.full_annual(cc, y)
                 if not res:
@@ -559,6 +570,207 @@ def step_dart_holder(st, meta, codes):
     print(f"dart_holder: +{n}행 (DART 누적 {dart.CALLS}회)")
 
 
+# ---------------------------------------------------------------- 3-1. flow (종목별 투자자 순매수)
+FLOW_DAYS = 120
+
+
+def step_flow(st, meta, codes):
+    """네이버 종목별 투자자 동향(일별) 최근 FLOW_DAYS거래일 → flow_s (code, updated, json).
+    json {d:[[YYMMDD, 외국인, 기관, 개인(억원 · 순매수 주수 × 그날 종가), 종가, 외국인 보유율%]]}. 매일 통째로 다시 받는다."""
+    uni = load_universe(st, codes)
+    t = time.time()
+    got = naver.pmap(lambda c: naver.investor_trend(c, FLOW_DAYS), [u["code"] for u in uni], workers=8)
+    rows = []
+    for u, d in zip(uni, got):
+        if not d:
+            continue
+        e = lambda q, px: None if q is None or not px else round(q * px / 1e8, 1)
+        rows.append({"code": u["code"], "updated": now_str(), "json": json.dumps({"d": [
+            [r[0][2:], e(r[1], r[4]), e(r[2], r[4]), e(r[3], r[4]), r[4], r[5]] for r in d]}, separators=(",", ":"))})
+    if codes:
+        st.upsert("flow_s", rows)
+    else:
+        st.replace("flow_s", rows)
+    print(f"flow: {len(rows)}/{len(uni)}종목 {time.time() - t:.0f}초")
+
+
+# ---------------------------------------------------------------- 6-2. dart_own (주주·임원 보수·자사주·내부자·공급계약)
+OWN_CALLS = int(os.environ.get("OWN_CALLS", "3000"))   # 이 단계 몫 — 앞 단계가 DART_BUDGET을 다 써도 이만큼은 쓴다
+OWN_HARD = int(os.environ.get("OWN_HARD", "18500"))    # 하루 20,000회 중 낮 인사이트 몫을 남긴 상한
+OWN_YEARS = 6
+OWN_KEEP = {"mj": 60, "el": 200, "td": 40, "ct": 40}   # 묶음마다 최근 몇 건(셀 한도)
+_TRIG = {"mj": re.compile(r"대량보유상황보고"), "el": re.compile(r"임원.?주요주주특정증권등소유상황보고"),
+         "td": re.compile(r"자기주식(취득|처분)(신탁계약체결)?결정|자기주식취득신탁계약")}
+
+
+def step_dart_own(st, meta, codes):
+    """연도별 임원 보수·자기주식 변동·소액주주 → own_y. 종목별 이력(5% 대량보유 mj, 임원·주요주주 소유보고 el,
+    자사주 결정 td, 공급계약 ct) → own (code, updated, parts, json).
+    순서: 공시 탭에 새로 뜬 것(그 종목·그 묶음만) → 최신 해 own_y 전 종목 → 이력 백필 → 지난 해 own_y."""
+    if not has_dart():
+        print("dart_own: DART_API_KEY 없음 — 건너뜀")
+        return
+    uni = [u for u in load_universe(st, codes) if u.get("corp_code")]
+    cc = {u["code"]: u["corp_code"] for u in uni}
+    c0 = dart.CALLS
+    limit = min(max(DART_BUDGET, c0 + OWN_CALLS), OWN_HARD)
+    stop = lambda: dart.CALLS >= limit or time.time() - T0 > (DART_MINUTES + 30) * 60
+
+    have_y = {(str(r["code"]).zfill(6), str(r["year"])) for r in st.read("own_y")}
+    empty_y = set(meta.get("own_y_empty", []))
+    index = {str(r["code"]).zfill(6): set(filter(None, str(r.get("parts") or "").split(","))) for r in st.read_cols("own", 3)}
+    fy = _latest_fy()
+
+    # 공시 탭 → 새로 받을 것
+    trig, cts = {}, {}
+    for r in st.read("disclosure"):
+        c = str(r.get("code") or "").zfill(6)
+        if c not in cc:
+            continue
+        t = re.sub(r"\s+", "", str(r.get("title") or ""))
+        for k, rx in _TRIG.items():
+            if rx.search(t) and k in index.get(c, set()):
+                trig.setdefault(c, set()).add(k)
+        if biz.is_contract(t):
+            cts.setdefault(c, []).append({"rcept_no": str(r["rcept_no"]), "date": str(r["date"]), "title": t})
+
+    need = set(trig) | set(cts)
+    prev = {}
+    for i in range(0, len(need), 200):
+        for r in st.read_where("own", list(need)[i:i + 200]):
+            try:
+                prev[str(r["code"]).zfill(6)] = json.loads(r["json"])
+            except (TypeError, ValueError, KeyError):
+                pass
+    for c in list(cts):                                       # 이미 받은 공급계약은 뺀다
+        seen = {x[1] for x in (prev.get(c) or {}).get("ct", [])}
+        cts[c] = [x for x in cts[c] if x["rcept_no"] not in seen]
+        if not cts[c]:
+            cts.pop(c)
+
+    jobs = [("x", c, sorted(trig.get(c, set())), cts.get(c, [])) for c in sorted(set(trig) | set(cts))]
+    jobs += [("y", u["code"], fy, None) for u in uni if (u["code"], str(fy)) not in have_y and f"{u['code']}:{fy}" not in empty_y]
+    jobs += [("x", u["code"], [k for k in ("mj", "el", "td", "ct") if k not in index.get(u["code"], set())], "back")
+             for u in uni if len(index.get(u["code"], set())) < 4]
+    jobs += [("y", u["code"], y, None) for y in range(fy - 1, fy - OWN_YEARS, -1) for u in uni
+             if (u["code"], str(y)) not in have_y and f"{u['code']}:{y}" not in empty_y]
+    log(f"dart_own: 새 공시 {len(set(trig) | set(cts))}사 · 할 일 {len(jobs)}개 · 상한 DART {limit:,}회")
+
+    t_end = today().strftime("%Y%m%d")
+    t_bgn = (today() - timedelta(days=3 * 365)).strftime("%Y%m%d")
+
+    def one(job):
+        kind, c, a, b = job
+        if kind == "y":
+            d = {}
+            d.update(dart.exec_pay(cc[c], a))
+            d.update(dart.treasury_moves(cc[c], a))
+            d.update(dart.minority(cc[c], a))
+            return kind, c, a, d
+        got = {}
+        for k in a:
+            if k == "mj":
+                got["mj"] = dart.major_holders(cc[c])
+            elif k == "el":
+                got["el"] = dart.insiders(cc[c])
+            elif k == "td":
+                got["td"] = dart.treasury_decisions(cc[c], t_bgn, t_end)
+            elif k == "ct":                                  # 백필: 3년치 공시 목록에서 공급계약만, 최근 10건
+                rows = dart._get("list.json", corp_code=cc[c], bgn_de=t_bgn, end_de=t_end, pblntf_ty="I", page_count="100")
+                lst = [{"rcept_no": x["rcept_no"], "date": x.get("rcept_dt", ""), "title": re.sub(r"\s+", "", x.get("report_nm") or "")}
+                       for x in (rows if isinstance(rows, list) else []) if biz.is_contract(x.get("report_nm"))]
+                got["ct+"] = _contracts(sorted(lst, key=lambda x: x["rcept_no"])[-10:])
+        if b and b != "back":
+            got["ct+"] = got.get("ct+", []) + _contracts(b)
+        return kind, c, a, got
+
+    y_rows, x_rows, n_y, n_x, pos = [], {}, 0, 0, 0
+
+    def flush():
+        nonlocal n_y, n_x
+        st.append("own_y", y_rows)
+        if x_rows:
+            st.upsert("own", list(x_rows.values()))
+        meta.set("own_y_empty", sorted(empty_y))
+        meta.save()
+        if y_rows or x_rows:
+            log(f"dart_own: {pos}/{len(jobs)} · 연도 +{len(y_rows)} · 이력 {len(x_rows)}사")
+        n_y, n_x = n_y + len(y_rows), n_x + len(x_rows)
+        y_rows.clear()
+        x_rows.clear()
+
+    need_back = {j[1] for j in jobs if j[0] == "x" and j[3] == "back"}
+    mark = dart.CALLS
+    try:
+        for i in range(0, len(jobs), DART_WORKERS):
+            pos = i
+            if stop():
+                print(f"dart_own: 오늘 몫을 다 써서 {pos}/{len(jobs)}에서 멈춤 — 내일 이어서")
+                break
+            chunk = jobs[i:i + DART_WORKERS]
+            miss = [j[1] for j in chunk if j[0] == "x" and j[1] not in prev and j[1] in need_back and j[1] in index]
+            if miss:                                          # 백필 중 일부만 받은 종목은 앞 묶음을 읽어 둔다
+                for r in st.read_where("own", miss):
+                    try:
+                        prev[str(r["code"]).zfill(6)] = json.loads(r["json"])
+                    except (TypeError, ValueError, KeyError):
+                        pass
+            results = par(one, chunk)
+            for r in results:
+                if not isinstance(r, tuple):
+                    continue
+                kind, c, a, d = r
+                if kind == "y":
+                    if d:
+                        y_rows.append({"code": c, "year": a, **d})
+                    else:
+                        empty_y.add(f"{c}:{a}")
+                    have_y.add((c, str(a)))
+                    continue
+                obj = prev.setdefault(c, {"code": c})
+                for k in ("mj", "el", "td"):
+                    if k in d:
+                        obj[k] = d[k][-OWN_KEEP[k]:]
+                if "ct+" in d:
+                    old = {x[1]: x for x in obj.get("ct", [])}
+                    old.update({x[1]: x for x in d["ct+"]})
+                    obj["ct"] = sorted(old.values(), key=lambda x: x[1])[-OWN_KEEP["ct"]:]
+                parts = index.setdefault(c, set())
+                parts.update(k for k in a)
+                obj["at"] = now_str()
+                js = json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
+                while len(js) > 49000 and len(obj.get("el") or []) > 20:     # 셀 한도 — 오래된 소유보고부터 줄인다
+                    obj["el"] = obj["el"][len(obj["el"]) // 4:]
+                    js = json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
+                x_rows[c] = {"code": c, "updated": now_str(), "parts": ",".join(sorted(parts)), "json": js}
+            pos = min(i + DART_WORKERS, len(jobs))
+            raise_limit(results)
+            if dart.CALLS - mark >= FLUSH_CALLS:
+                flush()
+                mark = dart.CALLS
+    except dart.RateLimited:
+        print("dart_own: DART 하루 한도 도달 — 내일 이어서")
+    finally:
+        flush()
+    print(f"dart_own: 연도 +{n_y}행 · 이력 {n_x}사 (DART 누적 {dart.CALLS}회)")
+
+
+def _contracts(lst):
+    """공급계약 공시 [{rcept_no, date, title}] → [[날짜, 접수번호, 계약명, 상대, 억원, 매출액 대비 %, 시작, 종료, 정정]]."""
+    out = []
+    for x in lst:
+        try:
+            d = biz.contract(x["rcept_no"])
+        except dart.RateLimited:
+            raise
+        except Exception:
+            d = None
+        if d:
+            out.append([str(x["date"]), x["rcept_no"], d.get("nm") or "", d.get("party") or "", d.get("amt"), d.get("ratio"),
+                        d.get("start") or "", d.get("end") or "", 1 if "정정" in x["title"] else 0])
+    return out
+
+
 def _merge(old, new, key, keep):
     d = {key(r): r for r in old}
     d.update({key(r): r for r in new})
@@ -686,6 +898,45 @@ def step_research(st, meta, codes):
     rows.sort(key=lambda r: (str(r["date"]), int(r["id"] or 0)), reverse=True)
     st.replace("research", rows)
     print(f"research: 보관 {len(rows)}건")
+    try:
+        step_target(st, meta, [r for r in new if r["kind"] == "기업"])
+    except Exception as e:
+        print(f"!! target 실패: {e!r}")
+
+
+TARGET_PAGES = 40       # 한 번에 거슬러 올라가는 리포트 목록 쪽수(쪽당 50건) — 1년 전까지 채우면 멈춘다
+
+
+def step_target(st, meta, recent):
+    """증권사별 목표주가 — 기업 리포트 한 건씩 상세(의견·목표가·작성일 주가)를 읽어 target 탭에 1년 보관."""
+    old = st.read("target")
+    have = {str(r["id"]) for r in old}
+    cut = (today() - timedelta(days=365)).isoformat()
+    cand = {str(r["id"]): r for r in recent if r.get("id") and str(r["id"]) not in have}
+    if meta.get("target_back") != "done":                    # 처음 몇 번은 1년 전까지 거슬러 올라간다
+        p0 = int(meta.get("target_page") or 1)
+        back = insight.research("company", TARGET_PAGES, p0)
+        for r in back:
+            if r.get("id") and str(r["id"]) not in have and str(r["date"]) >= cut:
+                cand.setdefault(str(r["id"]), r)
+        meta.set("target_page", p0 + TARGET_PAGES)
+        if not back or min(str(r["date"]) for r in back) < cut:
+            meta.set("target_back", "done")
+    ids = list(cand)
+    det = naver.pmap(lambda i: naver.research_detail(i), ids, workers=8)
+    add = []
+    for i, d in zip(ids, det):
+        if d is None:
+            continue
+        r = cand[i]
+        add.append({"date": r["date"], "code": str(r.get("code") or ""), "id": i, "broker": r.get("broker") or "",
+                    "opinion": d["opinion"], "goal": d["goal"], "price": d["price"]})
+    keep = [r for r in old if str(r["date"]) >= cut]
+    if len(keep) < len(old):
+        st.replace("target", keep + add)
+    else:
+        st.append("target", add)
+    print(f"target: 새로 {len(add)}건 (보관 {len(keep) + len(add)}건)")
 
 
 def step_news(st, meta, codes):
@@ -760,10 +1011,10 @@ def step_export(st, meta, codes):
 
 # ---------------------------------------------------------------- main
 STEPS = {
-    "universe": step_universe, "snapshot": step_snapshot, "prices": step_prices,
+    "universe": step_universe, "snapshot": step_snapshot, "prices": step_prices, "flow": step_flow,
     "dart_q": step_dart_q, "biz": step_biz, "dart_full": step_dart_full, "dart_emp": step_dart_emp,
     "dart_holder": step_dart_holder,
-    "disclosure": step_disclosure, "research": step_research, "news": step_news,
+    "disclosure": step_disclosure, "dart_own": step_dart_own, "research": step_research, "news": step_news,
     "sector": step_sector, "market": step_market, "export": step_export,
 }
 

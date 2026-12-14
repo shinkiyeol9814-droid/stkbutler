@@ -186,11 +186,28 @@ FULL_IDS = {
     "ifrs-full_AmortisationExpense": "amort",
     "ifrs-full_PurchaseOfIntangibleAssetsClassifiedAsInvestingActivities": "capex_int",
     "ifrs-full_PurchaseOfIntangibleAssets": "capex_int",
+    # 2026-12-14 추가 (fv=3) — 기타손익·지분법, 자산 배치, 순운전자본·현금회전일수
+    "ifrs-full_ShareOfProfitLossOfAssociatesAndJointVenturesAccountedForUsingEquityMethod": "equity_inc",
+    "dart_OtherGains": "oth_inc",
+    "ifrs-full_OtherIncome": "oth_inc",
+    "dart_OtherLosses": "oth_cost",
+    "ifrs-full_OtherExpenseByFunction": "oth_cost",
+    "ifrs-full_InvestmentProperty": "inv_prop",
+    "ifrs-full_InvestmentsInAssociatesAccountedForUsingEquityMethod": "assoc",
+    "ifrs-full_InvestmentAccountedForUsingEquityMethod": "assoc",
+    "ifrs-full_InvestmentsInSubsidiariesJointVenturesAndAssociates": "assoc",
+    "ifrs-full_Goodwill": "goodwill",
+    "ifrs-full_TradeAndOtherCurrentPayablesToTradeSuppliers": "payable",     # 실측: 대부분 회사의 '매입채무'
+    "ifrs-full_TradeAndOtherCurrentPayables": "payable",
+    "dart_ShortTermTradePayables": "payable",
+    "ifrs-full_CurrentTradePayables": "payable",
 }
 # 표준계정코드를 안 쓰는 줄('-표준계정코드 미사용-')은 이름으로 (재무상태표만)
 FULL_NAMES = {"단기차입금": "borrow_st", "유동성장기차입금": "borrow_cl", "유동성장기부채": "borrow_cl", "유동성사채": "borrow_cl",
-              "장기차입금": "borrow_lt", "사채": "bonds", "단기금융상품": "st_fin", "단기금융자산": "st_fin"}
-FULL_VER = 2      # FULL_IDS·FULL_NAMES를 늘리면 올린다 — dart_y의 fv가 낮은 줄은 다시 받는다
+              "장기차입금": "borrow_lt", "사채": "bonds", "단기금융상품": "st_fin", "단기금융자산": "st_fin",
+              "매입채무": "payable", "매입채무및기타채무": "payable", "매입채무및기타유동채무": "payable",
+              "투자부동산": "inv_prop", "관계기업투자": "assoc", "관계기업및공동기업투자": "assoc"}
+FULL_VER = 3      # FULL_IDS·FULL_NAMES를 늘리면 올린다 — dart_y의 fv가 낮은 줄은 다시 받는다(밤마다 종목당 기준 연도 하나씩)
 
 
 def full_annual(corp_code, year, fs="CFS"):
@@ -302,3 +319,104 @@ def executives(corp_code, year):
     """등기·미등기 임원 수."""
     rows = _get("exctvSttus.json", corp_code=corp_code, bsns_year=str(year), reprt_code=REPRT[4])
     return {"execs": float(len(rows))} if rows else {}
+
+
+# ---------------------------------------------------------------- 주주·임원·자사주 (2026-12-14, 비교표 '중' 항목)
+def _pct(s):
+    return amt(str(s).replace("%", "")) if s not in (None, "") else None
+
+
+def exec_pay(corp_code, year):
+    """이사·감사 전체 보수지급금액(사업보고서) → {exec_n 명, exec_total 원, exec_avg 원} 또는 {}."""
+    rows = _get("hmvAuditAllSttus.json", corp_code=corp_code, bsns_year=str(year), reprt_code="11011")
+    for r in rows if isinstance(rows, list) else []:
+        n, tot, avg = amt(r.get("nmpr")), amt(r.get("mendng_totamt")), amt(r.get("jan_avrg_mendng_am"))
+        if n or tot:
+            return {"exec_n": n, "exec_total": tot, "exec_avg": avg if avg is not None else (tot / n if tot and n else None)}
+    return {}
+
+
+def treasury_moves(corp_code, year):
+    """자기주식 취득 및 처분 현황(사업보고서, 보통주) → {ts_begin, ts_acq, ts_disp, ts_burn, ts_end} 주 또는 {}.
+    취득방법별 행과 '총계' 행이 함께 온다 — 총계가 있으면 그것, 없으면 '계'가 아닌 행의 합."""
+    rows = _get("tesstkAcqsDspsSttus.json", corp_code=corp_code, bsns_year=str(year), reprt_code="11011")
+    keys = (("ts_begin", "bsis_qy"), ("ts_acq", "change_qy_acqs"), ("ts_disp", "change_qy_dsps"),
+            ("ts_burn", "change_qy_incnr"), ("ts_end", "trmend_qy"))
+    tot, acc = None, {}
+    for r in rows if isinstance(rows, list) else []:
+        knd = re.sub(r"\s+", "", r.get("stock_knd") or "")
+        if knd and "보통" not in knd:
+            continue
+        m = re.sub(r"\s+", "", "".join(r.get(k) or "" for k in ("acqs_mth1", "acqs_mth2", "acqs_mth3")))
+        vals = {k: amt(r.get(c)) for k, c in keys}
+        if "총계" in m:
+            tot = vals
+            break
+        if "계" in m:
+            continue
+        for k, v in vals.items():
+            if v is not None:
+                acc[k] = acc.get(k, 0) + v
+    out = tot or acc
+    return {k: v for k, v in out.items() if v is not None} if out and any(out.values()) else {}
+
+
+def minority(corp_code, year):
+    """소액주주 현황(사업보고서) → {mr_holders 명, mr_holders_rate %, mr_shares_rate %} 또는 {}."""
+    rows = _get("mrhlSttus.json", corp_code=corp_code, bsns_year=str(year), reprt_code="11011")
+    for r in rows if isinstance(rows, list) else []:
+        if "소액" in (r.get("se") or ""):
+            d = {"mr_holders": amt(r.get("shrholdr_co")), "mr_holders_rate": _pct(r.get("shrholdr_rate")),
+                 "mr_shares_rate": _pct(r.get("hold_stock_rate"))}
+            return d if any(v is not None for v in d.values()) else {}
+    return {}
+
+
+def major_holders(corp_code):
+    """주식등의 대량보유상황보고(5%) 전체 이력 → [[접수일, 보고자, 주식수, 지분율%, 증감 %p, 보고사유]] 오래된 순."""
+    rows = _get("majorstock.json", corp_code=corp_code)
+    out = []
+    for r in rows if isinstance(rows, list) else []:
+        out.append([(r.get("rcept_dt") or "").replace("-", ""), re.sub(r"\s+", " ", r.get("repror") or "").strip()[:30], amt(r.get("stkqy")),
+                    _pct(r.get("stkrt")), _pct(r.get("stkrt_irds")), re.sub(r"\s+", " ", r.get("report_resn") or "").strip()[:40]])
+    return sorted(out, key=lambda x: x[0])
+
+
+def insiders(corp_code):
+    """임원·주요주주 특정증권등 소유상황보고 전체 이력 → [[접수일, 보고자, 직위, 증감 주수, 보유 주수, 보유비율%]] 오래된 순.
+    거래 단가는 이 API에 없다(화면은 그 달 월말 종가로 금액을 어림한다)."""
+    rows = _get("elestock.json", corp_code=corp_code)
+    out = []
+    for r in rows if isinstance(rows, list) else []:
+        pos = r.get("isu_exctv_ofcps") or ""
+        if (r.get("isu_main_shrholdr") or "").strip() not in ("", "-"):
+            pos = (pos + " " if pos not in ("", "-") else "") + (r.get("isu_main_shrholdr") or "").strip()
+        out.append([(r.get("rcept_dt") or "").replace("-", ""), re.sub(r"\s+", " ", r.get("repror") or "").strip()[:20],
+                    re.sub(r"\s+", " ", pos).strip()[:20], amt(r.get("sp_stock_lmp_irds_cnt")),
+                    amt(r.get("sp_stock_lmp_cnt")), _pct(r.get("sp_stock_lmp_rate"))])
+    return sorted(out, key=lambda x: x[0])
+
+
+def treasury_decisions(corp_code, bgn, end):
+    """자기주식 취득·처분·신탁계약 결정(주요사항보고서) → [[접수일, 종류, 주식수, 금액(원), 시작일, 종료일, 목적, 접수번호]]."""
+    out = []
+    for path, kind, qty, prc, b, e, pp in (
+            ("tsstkAqDecsn.json", "취득", "aqpln_stk_ostk", "aqpln_prc_ostk", "aqexpd_bgd", "aqexpd_edd", "aq_pp"),
+            ("tsstkDpDecsn.json", "처분", "dppln_stk_ostk", "dppln_prc_ostk", "dpprpd_bgd", "dpprpd_edd", "dp_pp"),
+            ("tsstkAqTrctrCnsDecsn.json", "신탁계약", None, "ctr_prc", "ctr_pd_bgd", "ctr_pd_edd", "ctr_pp")):
+        rows = _get(path, corp_code=corp_code, bgn_de=bgn, end_de=end)
+        for r in rows if isinstance(rows, list) else []:
+            rno = r.get("rcept_no") or ""
+            out.append([rno[:8], kind, amt(r.get(qty)) if qty else None, amt(r.get(prc)),
+                        _ymd(r.get(b)), _ymd(r.get(e)), re.sub(r"\s+", " ", r.get(pp) or "").strip()[:40], rno])
+    return sorted(out, key=lambda x: x[0])
+
+
+def _ymd(s):
+    """'2026년 03월 02일' · '2026.03.02' · '2026-03-02' → '20260302' ('-'·빈칸은 '')."""
+    d = re.findall(r"\d+", str(s or ""))
+    if len(d) >= 3 and len(d[0]) == 4:
+        return f"{d[0]}{int(d[1]):02d}{int(d[2]):02d}"
+    if d and len(d[0]) == 8:
+        return d[0]
+    return ""

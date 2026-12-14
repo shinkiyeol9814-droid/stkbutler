@@ -27,7 +27,8 @@ SCHEMA = {
                "equity", "equity_ctrl", "cash", "cfo", "cfi", "cff", "capex", "div_paid", "buyback",
                "fv", "gp", "fin_inc", "fin_cost", "pretax", "tax", "cur_assets", "st_fin", "recv", "inv",
                "ncur_assets", "ppe", "intang", "cur_liab", "ncur_liab", "borrow_st", "borrow_cl", "bonds",
-               "borrow_lt", "retained", "dep", "amort", "capex_int"],      # fv 뒤는 2026-12-12 추가
+               "borrow_lt", "retained", "dep", "amort", "capex_int",      # fv 뒤는 2026-12-12 추가
+               "equity_inc", "oth_inc", "oth_cost", "inv_prop", "assoc", "goodwill", "payable"],   # 2026-12-14 (fv=3)
     "dividend": ["code", "year", "dps", "payout", "yield", "total"],
     "price_m": ["code", "ym", "close", "high", "low", "volume", "foreign_rate"],
     "company_info": ["code", "corp_name", "ceo", "est_dt", "homepage", "address", "induty_code", "acc_mt",
@@ -36,6 +37,13 @@ SCHEMA = {
     "employee": ["code", "year", "emp", "emp_f", "salary_total", "salary_avg", "execs"],
     "shares_y": ["code", "year", "issued", "treasury", "float", "major_ratio"],   # 연도별 주식수·최대주주 지분율(사업보고서)
     "holder": ["code", "year", "name", "relate", "shares", "ratio"],              # 최대주주·특수관계인 — 종목마다 최신 연도만
+    # 연도별 임원 보수·자기주식 변동·소액주주(사업보고서) — 2026-12-14
+    "own_y": ["code", "year", "exec_n", "exec_total", "exec_avg", "ts_begin", "ts_acq", "ts_disp", "ts_burn", "ts_end",
+              "mr_holders", "mr_holders_rate", "mr_shares_rate"],
+    # 종목별 이력 묶음(JSON) — 5% 대량보유·임원 소유보고·자사주 결정·공급계약. 화면이 종목 하나씩 읽는다
+    "own": ["code", "updated", "parts", "json"],     # parts: 한 번이라도 받은 묶음(mj,el,td,ct) — 백필 진행 표시
+    "target": ["date", "code", "id", "broker", "opinion", "goal", "price"],      # 증권사별 목표주가(네이버 리포트) — 1년 보관
+    "flow_s": ["code", "updated", "json"],      # 종목별 투자자 순매수(네이버, 최근 약 6개월) — 화면이 종목 하나씩 읽는다
     "meta": ["key", "value"],
     # 인사이트 (butler/insight.py)
     "disclosure": ["date", "rcept_no", "code", "name", "market", "cat", "title", "filer", "rm"],

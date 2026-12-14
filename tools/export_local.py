@@ -33,4 +33,9 @@ for tab in ("disclosure", "research", "news", "sector", "industry", "market", "e
         rows = list(csv.DictReader(f.open(encoding="utf-8")))
         json.dump([{k: (num(v) if k not in ("code", "rcept_no", "date", "name", "title", "aid", "oid") else v) for k, v in r.items()}
                    for r in rows], (dst / f"insight_{tab}.json").open("w", encoding="utf-8"), ensure_ascii=False)
+for tab, pre in (("flow_s", "flow"), ("own", "own"), ("biz", "biz")):   # 종목별 JSON 탭 → local/{pre}_{코드}.json
+    f = src / f"{tab}.csv"
+    if f.exists():
+        for r in csv.DictReader(f.open(encoding="utf-8")):
+            (dst / f"{pre}_{r['code']}.json").write_text(r["json"], encoding="utf-8")
 print(f"docs/local: universe {len(uni)}, company {n}")

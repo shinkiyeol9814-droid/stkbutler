@@ -144,11 +144,12 @@ WISE_KEYS = {"SALES": "revenue", "OP": "op", "NP": "np_ctrl", "EPS": "eps", "BPS
              "PBR": "pbr", "ROE": "roe"}
 
 
-def consensus(code):
+def consensus(code, frq=0):
     """연간 추정치(올해~+2년) [{period:'YYYYMM', est:True, revenue, op, np_ctrl, eps, ...}] — 억원.
     네이버 모바일 API는 추정을 올해 한 해만 준다. 네이버 '종목분석' 화면이 쓰는 이 주소(encparam 불필요)는
     3개년을 준다 — 사용자의 Stockapp 가치평가가 쓰던 곳(2026-12-12). 커버리지가 없는 종목은 빈 목록."""
-    url = (f"{WISE}/ajax/c1050001_data.aspx?flag=2&cmp_cd={code}&finGubun=MAIN&frq=0"
+    # frq=1이면 분기 — 실적 4분기 + 추정 3분기(2026-12-14 확인)
+    url = (f"{WISE}/ajax/c1050001_data.aspx?flag=2&cmp_cd={code}&finGubun=MAIN&frq={frq}"
            f"&sDT={time.strftime('%Y%m%d')}&chartType=svg")
     r = _S.get(url, timeout=10, headers={**H, "Referer": f"{WISE}/c1050001.aspx?cmp_cd={code}"})
     if r.status_code != 200:
@@ -178,3 +179,32 @@ def monthly_candles(code, start="20150101", end="20991231"):
         "low": r.get("lowPrice"), "volume": r.get("accumulatedTradingVolume"),
         "foreign_rate": r.get("foreignRetentionRate"),
     } for r in rows if r.get("closePrice")]
+
+
+# ---------------------------------------------------------------- 종목별 투자자 순매수 (일별)
+def investor_trend(code, days=120):
+    """[[YYYYMMDD, 외국인, 기관, 개인(주), 종가, 외국인 보유율%]] 오래된 순 — 한 번에 60일, bizdate로 앞 페이지."""
+    out, cur = [], ""
+    while len(out) < days:
+        j = _get(f"https://m.stock.naver.com/api/stock/{code}/trend?pageSize=60" + (f"&bizdate={cur}" if cur else ""))
+        if not j:
+            break
+        for r in j:
+            out.append([r.get("bizdate"), num(r.get("foreignerPureBuyQuant"), 0), num(r.get("organPureBuyQuant"), 0),
+                        num(r.get("individualPureBuyQuant"), 0), num(r.get("closePrice")), num(r.get("foreignerHoldRatio"))])
+        if len(j) < 60:
+            break
+        cur = j[-1].get("bizdate")          # 이 날짜 이전(포함 여부는 응답에 따라 — 아래에서 중복 제거)
+    seen, rows = set(), []
+    for r in out:
+        if r[0] and r[0] not in seen:
+            seen.add(r[0])
+            rows.append(r)
+    return sorted(rows)[-days:]
+
+
+def research_detail(rid):
+    """리포트 한 건 → {opinion, goal, price} (목표가·작성일 주가, 원). 없으면 빈 값."""
+    j = _get(f"https://m.stock.naver.com/api/research/company/{rid}") or {}
+    c = j.get("researchContent") or {}
+    return {"opinion": (c.get("opinion") or "").strip(), "goal": num(c.get("goalPrice")), "price": num(c.get("priceAtWriteDate"))}

@@ -13,6 +13,9 @@ on:
       seg:
         description: "부문 영업이익을 못 찾은 보고서의 표 출력(1)"
         default: ""
+      mode:
+        description: "biz(사업정보) | own(주주·자사주·공급계약) | own-raw(응답 원본 키도)"
+        default: "biz"
 
 permissions:
   contents: read
@@ -34,7 +37,9 @@ jobs:
           PYTHONUNBUFFERED: "1"
           DUMP_ACCT: ${{ inputs.dump }}
           DUMP_SEG: ${{ inputs.seg }}
-        run: python tools/probe_biz.py "${{ inputs.codes }}"
+          RAW: ${{ inputs.mode == 'own-raw' && '1' || '' }}
+        run: |
+          if [ "${{ inputs.mode }}" = "biz" ]; then python tools/probe_biz.py "${{ inputs.codes }}"; else python tools/probe_own.py "${{ inputs.codes }}"; fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:

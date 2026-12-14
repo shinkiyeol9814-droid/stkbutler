@@ -83,6 +83,8 @@ AI 코딩 에이전트(Claude Code 등)를 위한 프로젝트 가이드. 코드
 | `docs/app.js` | 데이터 계층(Sheets API), 로그인(GIS 토큰), 라우터, 기업 화면(탭·카드·차트), 검색, 테마, 버전 이력 |
 | `docs/screener.js` | 스크리너 화면 — `window.STK_PAGES.screener` |
 | `docs/insight.js` | 인사이트 화면 — `window.STK_PAGES.insight` |
+| `docs/compare.js` · `docs/portfolio.js` | 기업비교(`#/compare/{코드,…}`, 최대 5개 — localStorage `stk:cmp`) · 포트폴리오(`#/portfolio`, 보유 수량·평단 — localStorage `stk:pf`, 시세는 screen 탭) |
+| `tools/probe_own.py` | 주주·자사주·공급계약 수집 시험(`probe.yml` 입력 `mode=own`/`own-raw`, `dump`=계정 이름 정규식) |
 | `docs/valuation.js` | 종목 화면 '가치평가' 탭(`#/{코드}/sim`) — `window.STK_VAL`. Stkapp 가치평가 시뮬레이터를 옮긴 것 |
 | `docs/changelog.json` | 앱의 '버전 이력'(사이드바 위 버전 단추). **아래 '버전 이력 규칙' 참고** |
 | `docs/config.js` | OAuth 클라이언트 ID·시트 ID(공개 값). `?local` 로컬 모드, `?surge=local` |
@@ -112,8 +114,8 @@ AI 코딩 에이전트(Claude Code 등)를 위한 프로젝트 가이드. 코드
 
 ## 배치 단계와 시각
 
-`batch.py --steps all` 순서: universe → snapshot → prices → dart_q → dart_full → dart_emp → dart_holder → disclosure → research
-→ news → sector → market → export → build. (biz는 dart_q 다음 — 자기 몫 `BIZ_CALLS`(8,000회)를 먼저 쓴다. 새 보고서는 전날 공시 탭에서 찾는다)
+`batch.py --steps all` 순서: universe → snapshot → prices → flow → dart_q → dart_full → dart_emp → dart_holder → disclosure → dart_own
+→ research(+target) → news → sector → market → export → build. (biz는 dart_q 다음 — 자기 몫 `BIZ_CALLS`(8,000회)를 먼저 쓴다. 새 보고서는 전날 공시 탭에서 찾는다)
 
 | 단계 | 하는 일 | 증분 규칙 |
 |---|---|---|
@@ -124,9 +126,12 @@ AI 코딩 에이전트(Claude Code 등)를 위한 프로젝트 가이드. 코드
 | dart_full | 사업보고서 전체 재무제표·배당·기업개요·주식수 | 앵커 연도(fy, fy−3, …)만 부른다 — 한 번에 3개년이 온다. 시총 큰 순 |
 | dart_emp | 직원·임원 현황(최근 네 해) | 없는 것만. 남은 DART 몫으로 |
 | dart_holder | 연도별 주식수(stockTotqySttus)·최대주주+특수관계인 지분율(hyslrSttus) → `shares_y`, 최신 해 주주 목록 → `holder`(종목마다 최신 해만) | (종목, 연도)당 2회. 최신 해를 전 종목에 먼저, 남은 몫으로 지난 해(`HOLDER_YEARS` 6). 없는 건 `meta.dart_holder_empty` |
+| flow | 종목별 투자자(외국인·기관·개인) 일별 순매수 최근 120거래일(네이버 `/api/stock/{코드}/trend`, 한 번에 60일·`bizdate`로 앞 페이지) → `flow_s` (code, updated, json) | 매일 통째로 다시(약 5,200회, 몇 분) |
+| dart_own | 연도별 임원 보수(hmvAuditAllSttus)·자기주식 취득/처분/소각(tesstkAcqsDspsSttus)·소액주주(mrhlSttus) → `own_y`. 종목별 이력 5% 대량보유(majorstock)·임원 소유보고(elestock)·자사주 결정(tsstkAqDecsn/DpDecsn/AqTrctrCnsDecsn, 3년)·공급계약(공시 원문, 최근 10건) → `own` (code, updated, parts, json) | 순서: 공시 탭에 새로 뜬 것(그 종목·그 묶음만) → 최신 해 own_y → 이력 백필(parts가 4개 안 된 종목) → 지난 해(6년). 몫 `OWN_CALLS`(3,000) — 앞 단계가 DART_BUDGET을 다 써도 이만큼은 쓰고, `OWN_HARD`(18,500)는 넘지 않는다 |
 | disclosure | 상장사 공시(코스피 Y·코스닥 K) | 마지막 날짜 하루 전부터 다시 받아 합침. 30일 보관 |
-| biz | 사업정보(정기보고서 원문) → `biz` 탭 (code, updated, lvl, src, json) | 1단계(목록+최근 보고서 5건+최신·3년 전 사업보고서 — 분기·4분기 누적 계산용) 전 종목 → 2단계(최근 12건+6·9년 전). 해석이 바뀌면 `biz.VER`을 올린다(낮은 판은 다시 읽음 — 3: 부문 영업이익, 2026-12-14). 이미 받은 종목은 공시 탭의 새 정기보고서만. `BIZ_MINUTES`(90)·`BIZ_WORKERS`(12)·`BIZ_CALLS`(8,000 — 2026-12-13 늘림, 하룻밤 약 1,050사) |
+| biz | 사업정보(정기보고서 원문) → `biz` 탭 (code, updated, lvl, src, json) | 1단계(목록+최근 보고서 5건+최신·3년 전 사업보고서 — 분기·4분기 누적 계산용) 전 종목 → 2단계(최근 12건+6·9년 전). 해석이 바뀌면 `biz.VER`을 올린다(낮은 판은 다시 읽음 — 3: 부문 영업이익, 4: 사업의 개요 본문 `ov`, 2026-12-14). 이미 받은 종목은 공시 탭의 새 정기보고서만. `BIZ_MINUTES`(90)·`BIZ_WORKERS`(12)·`BIZ_CALLS`(8,000 — 2026-12-13 늘림, 하룻밤 약 1,050사) |
 | research / news | 증권사 리포트 / 증시 주요 뉴스 | 합쳐서 90일 / 3일 보관 |
+| target (research 안) | 기업 리포트 상세(`/api/research/company/{id}`)의 의견·목표가·작성일 주가 → `target` | 새 리포트만. 처음엔 목록을 40쪽씩 거슬러 1년 전까지(`meta.target_page`/`target_back`). 1년 보관 |
 | sector | 네이버 업종 79개 + 소속 종목, 기간 수익률 | 매번 교체 |
 | market | 코스피·코스닥·원/달러 일별, 시장 폭, 외국인, 시장심리 | 첫 실행 2015년부터, 이후 최근 40일만 다시 받아 합침 |
 | export | 관세청 품목별 수출(HS 10자리 × 월, 달러·kg) → `export` 탭 | 처음 2017년부터(카탈로그에 새로 넣은 코드도), 이후 최근 13개월만 다시 받아 합침. 1년 이내 창으로 호출(HS당 1회/일) |
@@ -142,6 +147,7 @@ AI 코딩 에이전트(Claude Code 등)를 위한 프로젝트 가이드. 코드
 - **meta 값은 셀 한도(5만 자)를 넘으면 `key#1`, `key#2` … 여러 줄로 나눠 저장한다(`Meta.PART`).** 2026-12-12 `dart_full_empty`가
   5만 자를 넘어 meta 저장이 터졌고, 그 예외가 main 밖으로 나가 dart_emp~build가 모두 건너뛰어졌다(등락 0%·옛 시세가 남음).
   main의 저장은 `save_meta()`로 감싸 실패해도 다음 단계가 돈다.
+- **fv=3(2026-12-14):** 지분법손익·기타수익/비용·투자부동산·관계기업투자·영업권·매입채무를 더했다. 다시 받을 연도가 많아 **밤마다 종목당 기준 연도 하나만** 올린다(`step_dart_full`의 `upgraded`) — 최근 연도부터 며칠에 걸쳐 채워진다.
 - **전체 재무제표 계정 ID(`dart.FULL_IDS`)는 실측으로 맞췄다(2026-12-12, probe.yml의 `dump` 입력으로 계정 ID를 찍어 볼 수 있다).** 설비투자는 `…PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities`(전엔 틀린 ID라 FCF가 늘 비었다), 자사주는 `dart_AcquisitionOfTreasuryShares`. 표준코드가 없는 재무상태표 줄은 이름으로(`FULL_NAMES`). 감가상각비는 대부분 주석에만 있어 EBITDA는 일부 회사만. 항목을 늘리면 `FULL_VER`을 올린다 — dart_y의 fv가 낮은 줄은 다시 받고 (종목, 연도)마다 마지막 줄만 남긴다.
 - **DART 주요계정 이름은 보고서마다 다르다:** 사업보고서 '당기순이익(손실)', 분기·반기는 '분기순이익(손실)'·'반기순이익(손실)'.
   `dart._acct`가 공백·'(손실)'을 지우고 분기/반기를 당기로 맞춘다. 이걸 못 읽어 분기 np가 통째로 비었었다(PER·ROE·순이익률 공백).
@@ -211,6 +217,12 @@ GitHub 자체 `schedule`은 믿을 수 없다 — 2026-12-10 18:00 UTC(03:00 KST
 - **숫자로 확인되는 사실만.** "~할 수 있는가?" 같은 전망·해석·매수 권유 문구를 넣지 말 것(화면에도 '권유 아님' 안내).
 - company JSON `CH`(컨센서스 이력)는 `[날짜, 기간, 영업이익, EPS, 목표가, 매출]` — 매출은 2026-12-14 끝에 붙였다. 앞 열 순서를 바꾸면 signals.py·화면이 깨진다.
   `SH`는 `[연도, 발행, 자기, 유통, 최대주주 지분율%]`, `HD`는 `{y, d:[[이름, 관계, 주식수, 지분율%]]}`.
+  `P`는 `[월, 종가, 외국인 지분율, 거래량]`(거래량은 2026-12-14 끝에 붙임), `OY`는 own_y 표(임원 보수 원·자기주식 주·소액주주),
+  `TG`는 `[[날짜, 증권사, 의견, 목표가, 작성일 주가]]`(최근 80건). naver_fin Q의 추정 행은 WiseReport 분기 컨센서스(frq=1, 추정 3분기).
+- **own 탭 JSON**(화면이 종목 하나씩 읽는다, app.js `codeJson`): `mj [[YYYYMMDD, 보고자, 주식수, 지분율%, 증감%p, 사유]]`,
+  `el [[YYYYMMDD, 보고자, 직위, 증감 주수, 보유 주수, 비율%]]`(최근 200건 — 거래 단가는 API에 없어 화면은 월말 종가로 금액을 어림),
+  `td [[YYYYMMDD, 취득|처분|신탁계약, 주식수, 금액원, 시작, 종료, 목적, 접수번호]]`, `ct [[YYYYMMDD, 접수번호, 계약명, 상대, 억원, 매출액 대비%, 시작, 종료, 정정]]`.
+  공급계약은 `biz.contract`가 공시 원문 표에서 읽는다(계약금액·매출액대비·계약상대·시작일·종료일).
 - 서프라이즈는 같은 분기의 마지막 컨센서스(consensus_hist, 주 1회·올해와 내년 추정·2년 보관 — 2026-12-12 월 1회에서 바꿈) 영업이익과 실제 값의 차이 ±10% 이상.
 
 ### 시장심리 지수 (`insight.fear_greed`)
@@ -269,6 +281,7 @@ GitHub 자체 `schedule`은 믿을 수 없다 — 2026-12-10 18:00 UTC(03:00 KST
   kosdaq-surge 쪽이 `embed`면 머리글·화면 탭을 숨기고 `theme`로 테마를 맞춘다. 데이터는 그 리포 JSON 그대로 두고
   시트로 옮기지 않는다(공개 시세 데이터이고 하루 4번 갱신이라 시트보다 낫다). 같은 github.io 출처라 CORS 문제 없음.
 - 메모 기능은 사용자 요청으로 뺐다(2026-12-10). 다시 넣지 말 것.
+- 늦게 오는 데이터(own·flow_s)를 쓰는 카드는 `later(g, promise, draw)`로 자리를 먼저 만든다(격자 순서 유지). 별도 화면 ctx에는 `card·pieCard·section·yearly·monthlyValuation·universe()`도 들어 있다.
 - **홈·관심기업·종목 소식(v1.17)** 은 새 데이터 없이 인사이트 탭(market·sector·disclosure·research·signal)과 screen을 다시 쓴다.
   관심기업 매수/매도 희망가는 localStorage `stk:wish`. 카드의 '복사' 단추는 `el._tsv()`(차트 카드) 또는 카드 안 표를 탭 구분 텍스트로 복사한다 —
   새 카드 함수를 만들면 `addCopy(el)`를 부를 것. 밴드는 `bandCard()` 하나로 그린다(PDR·POCFR·PFCFR은 연간 값을 다음 해 4월부터 반영).

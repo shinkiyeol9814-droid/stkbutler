@@ -679,7 +679,7 @@ def parse_name(nm):
     return {"period": f"{m.group(2)}.{m.group(3)}", "annual": m.group(1) == "사업", "nm": re.sub(r"\s+", " ", nm).strip()}
 
 
-VER = 3      # 해석이 바뀌면 올린다(3: 부문 영업이익 2026-12-14) — 낮은 판의 종목은 2단계에서 원문을 다시 읽는다
+VER = 4      # 해석이 바뀌면 올린다(3: 부문 영업이익, 4: 사업의 개요 본문 2026-12-14) — 낮은 판의 종목은 2단계에서 원문을 다시 읽는다
 
 
 def parse_report(rep, with_tables):
@@ -692,6 +692,7 @@ def parse_report(rep, with_tables):
            "op": seg_profit(txt)}
     if with_tables:
         out["T"] = tables(txt)
+        out["ov"] = overview(txt)
     return out
 
 
@@ -724,6 +725,8 @@ def merge(obj, rep, got, keep=12):
             obj.setdefault("rdy", {}).setdefault(str(y), v) if str(y) != p[:4] else obj.setdefault("rdy", {}).__setitem__(str(y), v)
     if got.get("T") is not None and p >= (obj.get("T") or {}).get("p", ""):
         obj["T"] = {"p": p, "nm": rep["nm"], "rno": rep["rcept_no"], "t": got["T"]}
+        if got.get("ov"):
+            obj["ov"] = {"p": p, "t": got["ov"]}
     return obj
 
 
@@ -740,3 +743,77 @@ def want_reports(reps, recent=8, anchors=3):
             if a and a not in pick:
                 pick.append(a)
     return pick
+
+
+# ---------------------------------------------------------------- 사업의 개요 (최신 보고서)
+OV_MAX = 3000
+
+
+def overview(txt):
+    """'사업의 내용' 장의 '1. 사업의 개요' 본문(표 제외) → 문단 목록을 '\n'으로 이은 글 (최대 OV_MAX자) | None."""
+    for title, body, _ in sections(txt):
+        if not re.search(r"사업의\s*개요", title):
+            continue
+        body = _TABLE.sub(" ", body)
+        paras = []
+        for m in re.finditer(r"<P\b[^>]*>(.*?)</P>", body, re.S | re.I):
+            t = _txt(m.group(1))
+            if len(t) >= 8 and not t.startswith(("※", "(단위")):
+                paras.append(t)
+        if not paras:
+            t = _txt(body)
+            paras = [t] if t else []
+        out, n = [], 0
+        for t in paras:
+            if n + len(t) > OV_MAX:
+                if not out:
+                    out.append(t[:OV_MAX] + "…")
+                break
+            out.append(t)
+            n += len(t)
+        return "\n".join(out) or None
+    return None
+
+
+# ---------------------------------------------------------------- 단일판매ㆍ공급계약체결 공시
+_CT_SKIP = re.compile(r"해지|취소|변경")
+
+
+def is_contract(title):
+    t = re.sub(r"\s+", "", title or "")
+    return ("공급계약체결" in t or "판매ㆍ공급계약" in t or "판매·공급계약" in t) and not _CT_SKIP.search(t)
+
+
+def contract(rcept_no):
+    """공급계약 공시 원문 → {nm 계약명, party 계약상대, amt 억원, ratio 매출액 대비 %, start, end} | None."""
+    txt = document(rcept_no)
+    if not txt:
+        return None
+    got = {}
+    for tm in _TABLE.finditer(txt):
+        for row in grid(tm.group(0)):
+            cells = [c.strip() for c in row]
+            vals = [c for c in cells if c]
+            if len(vals) < 2:
+                continue
+            label = re.sub(r"\s+", "", "".join(dict.fromkeys(vals[:-1])))
+            val = vals[-1]
+            def put(k, v):
+                if k not in got and v not in (None, "", "-"):
+                    got[k] = v
+            if "계약금액" in label and "amt" not in got:
+                v = num(val)
+                if v is not None:
+                    mult = 1e8 if "억원" in label else 1e6 if "백만원" in label else 1e3 if "천원" in label else 1.0
+                    put("amt", round(v * mult / 1e8, 1))
+            elif "매출액대비" in label:
+                put("ratio", num(val.replace("%", "")))
+            elif re.search(r"판매ㆍ?공급계약내용|계약명|계약내용$", label) and not re.search(r"[\d\-※]", val[:1] or "x"):
+                put("nm", val[:60])
+            elif re.search(r"계약상대방?$|계약상대방?\(|^\d\.계약상대", label) or label.endswith("계약상대"):
+                put("party", val[:40])
+            elif "시작일" in label:
+                put("start", dart._ymd(val))
+            elif "종료일" in label:
+                put("end", dart._ymd(val))
+    return got if got.get("amt") is not None or got.get("party") else None

@@ -73,9 +73,9 @@ def disclosures(dart, since, until):
 
 
 # ---------------------------------------------------------------- 리포트·뉴스
-def research(kind, pages=3):
+def research(kind, pages=3, start=1):
     rows = []
-    for p in range(1, pages + 1):
+    for p in range(start, start + pages):
         j = naver._get(f"{M}/api/research/{kind}?page={p}&pageSize=50")
         if not j:
             break
