@@ -66,7 +66,7 @@ SCHEMA = {
 # 실제 탭 이름은 '{탭}_c', 열은 (code, json), json은 code를 뺀 SCHEMA 순서의 줄 목록 [[...], ...].
 # 같은 code가 여러 줄이면 위에서부터 이어 붙인다: append는 뒤에 줄만 더하고(싸다), replace가 다시 한 줄로 모은다.
 # 쓰는 쪽(batch·build)은 모른다 — read/replace/append가 예전과 같은 dict 목록을 주고받는다.
-PACKED = ("price_m", "dart_q", "dart_y")
+PACKED = ("price_m", "dart_q", "dart_y", "naver_fin")
 PACK_HDR = ["code", "json"]
 PACK_MAX = 45000      # 셀 한도 50,000자
 
