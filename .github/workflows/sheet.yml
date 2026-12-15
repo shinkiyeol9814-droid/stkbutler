@@ -6,7 +6,7 @@ on:
     inputs:
       mode:
         type: choice
-        options: [list, pack, drop, probe, check]
+        options: [list, pack, drop, probe, check, util]
         default: list
       arg:
         description: "pack: 탭 이름(쉼표) · drop: 탭 이름 · probe: 쉬는 초(쉼표)"

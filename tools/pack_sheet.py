@@ -6,6 +6,7 @@ pack  탭,탭  : 임시 탭에 묶어 쓰고 → 다시 읽어 옛 탭과 값 �
 drop  탭     : SCHEMA에 없고 내용이 빈 탭만 지운다
 check        : 데이터 점검 화면(docs/datacheck.js)과 같은 범위를 읽어 탭별로 들어온 종목 수만 찍는다(공개 로그라 종목·값은 안 찍음)
 probe 초,초  : 그만큼 쉰 뒤 첫 응답까지 걸린 시간(읽기만). 누가 앱을 열어 두면 시트가 깨어 있어 짧게 나온다.
+util         : biz 탭에서 원문 표(T)에 기간별 % 가동률 표가 있는데 그 기간 가동률(ut)이 빈 종목 수(읽기만, biz.VER 5 확인용)
 """
 import re
 import sys
@@ -108,6 +109,39 @@ def do_check(st):
     print(f"  분기 재무 최근 12분기 {last12[0]}~{last12[-1]}: 12개 모두 {sum(x == 12 for x in n):,}종목 · 8개 이상 {sum(x >= 8 for x in n):,} · 전체 {len(n):,}")
 
 
+def do_util(st):
+    import json
+    from stkler import biz
+    w = st._ws["biz"]
+    n = cand = fixable = 0
+    codes = []
+    for i in range(2, w.row_count + 1, 200):
+        rows = w.get(f"A{i}:E{min(i + 199, w.row_count)}", value_render_option=RAW)
+        time.sleep(PAUSE)
+        for r in rows:
+            if len(r) < 5 or not r[4]:
+                continue
+            n += 1
+            try:
+                o = json.loads(r[4])
+            except ValueError:
+                continue
+            T = o.get("T") or {}
+            p = T.get("p", "")
+            if not p or (o.get("ut") or {}).get(p):
+                continue
+            hit = [t for t in T.get("t", []) if t.get("u") == "%" and re.search(r"원재료|생산", t.get("s", ""))
+                   and not any("가동률" in c for row in t.get("r", [])[:3] for c in row)]
+            if not hit:
+                continue
+            cand += 1
+            if any(biz._util_by_period(t["r"], int(p[:4])) for t in hit):
+                fixable += 1
+                codes.append(str(r[0]).zfill(6))
+    print(f"biz {n:,}종목 · 최신 보고서에 머리에 '가동률' 없는 % 표가 있고 ut가 빈 종목 {cand:,} · 그중 기간별 % 꼴로 읽히는 종목 {fixable:,}")
+    print(f"  예: {codes[:30]}")
+
+
 def main():
     mode, arg = sys.argv[1], (sys.argv[2] if len(sys.argv) > 2 else "")
     st = SheetStore()
@@ -124,6 +158,9 @@ def main():
         return
     if mode == "check":
         do_check(st)
+        return
+    if mode == "util":
+        do_util(st)
         return
     if mode == "pack":
         for t in arg.split(","):
