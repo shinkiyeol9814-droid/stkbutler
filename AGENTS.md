@@ -278,6 +278,12 @@ GitHub 자체 `schedule`은 믿을 수 없다 — 2026-12-10 18:00 UTC(03:00 KST
   `#/surge` `#/flow` `#/inst`(수급·급증). 사이드바 `data-nav`와 `route()`의 `navKey`가 맞아야 현재 메뉴가 강조된다.
 - 새 화면은 별도 파일에서 `window.STK_PAGES.이름 = async (ctx) => {}`로 등록하고 `index.html`에 스크립트를 넣는다.
   `ctx = {view, api, fmt, esc, LS, sub, css, echarts, charts, onAuth}`. 차트는 `ctx.charts`에 넣어야 화면 전환 때 정리된다.
+- **로딩(v1.25):** 시트(620만 칸)는 읽지 않으면 잠든다 — 2026-12-15 실측: 깨어 있으면 첫 바이트 0.2~0.4초, 4분 쉰 뒤엔 11~14초(1분은 괜찮음).
+  범위 크기·동시 요청 수·batchGet은 차이가 없었다. 그래서 `copyFirst()`가 IndexedDB `stkler`(7일, 로그아웃·권한 없음이면 지움)의 사본을 먼저 그리고
+  뒤에서 조용히(`quiet`, 진행률에 안 올림) 받아 달라졌으면 `redraw()`한다. 보는 동안은 `keepWarm()`이 1분마다 한 칸을 읽는다(마지막 조작 뒤 30분까지).
+  사본이 없는 첫 읽기는 여전히 10초 남짓 — 더 줄이려면 화면용 탭만 작은 시트로 나눠야 한다. company 등 JSON 꼴을 바꿀 땐 옛 사본이 잠깐 그려질 수 있음을 생각할 것.
+- **차트는 `EC.init`으로 만든다**(app.js, 별도 화면은 `ctx.echarts`가 이것): `legend.top: 0`이면 범례를 차트 밖 HTML(`.lgd`)로 그려 겹치지 않게 하고,
+  ResizeObserver로 폭 변화에 맞춘다. 좁은 화면 규칙은 style.css 맨 끝 블록(860px) — 새 격자는 `minmax(min(Npx, 100%), 1fr)`로.
 - **진행률·행 지도(v1.21):** `sheets()`는 본문을 조각마다 세며 읽어(`readCounted`) 위쪽 `#netbar`와 화면의 모든 `.loading`에 막대·%를 붙인다.
   분모는 지난번 크기(localStorage `stk:sz`, 키 = 탭!열 꼴), 처음엔 `NET_GUESS`. 종목별 탭(company·own·flow_s·biz)의 코드→행 지도는
   localStorage `stk:rows:{탭}`(3일)에 두고 `A{행}:{열}{행}`을 읽어 A열이 그 종목인지 확인한다 — 다르면 지도를 새로 받는다(`rowCell`).

@@ -87,7 +87,8 @@
     if (!live.length && net.tick) { clearInterval(net.tick); net.tick = 0; }
     if (live.length) bar.firstChild.style.width = `${Math.max(p, 4)}%`;
     const kb = jobs.reduce((a, j) => a + j.got, 0) / 1024;
-    const names = [...new Set(live.map((j) => j.name + (j.got ? " 받는 중" : " 요청 중")))].join(" · ");
+    const wake = live.length && live.every((j) => j.cold && !j.got);
+    const names = wake ? "데이터 시트를 여는 중 — 오랜만에 열면 10초 남짓 걸립니다" : [...new Set(live.map((j) => j.name + (j.got ? " 받는 중" : " 요청 중")))].join(" · ");
     const txt = live.length ? `${p}% · ${kb >= 1024 ? (kb / 1024).toFixed(1) + "MB" : Math.round(kb) + "KB"}${names ? " · " + names : ""}` : "";
     document.querySelectorAll(".loading:not(.err)").forEach((el) => {     // 화면의 '불러오는 중' 자리마다 막대를 붙인다
       let pr = el.querySelector(".lprog");
@@ -97,9 +98,13 @@
       pr.querySelector("span").textContent = txt;
     });
   }
+  // 시트는 한동안 안 읽으면 잠든다 — 깨어 있으면 0.2초, 자다 깨면 11~14초(2026-12-15 실측, 620만 칸). 4분 쉬면 잠들고 1분은 괜찮다.
+  const COLD_AFTER = 90000;
+  const isCold = () => CFG.API_URL !== "local" && Date.now() - LS.get("warm", 0) > COLD_AFTER;
   function netStart(key) {                    // 요청을 보내기 전에 등록 — 응답 대기 시간도 진행률에 든다
     const tab = key.split("!")[0];
-    const job = { key, name: NET_NAMES[tab] || tab, got: 0, t0: performance.now(), ms: net.tm[key] || 1500,
+    const cold = isCold();
+    const job = { key, name: NET_NAMES[tab] || tab, got: 0, t0: performance.now(), cold, ms: cold ? 13000 : net.tm[key] || 1500,
       est: net.sz[key] || (key.endsWith("!A:A") ? 30e3 : NET_GUESS[tab]) || 100e3, done: false };
     net.jobs.set(++net.seq, job);
     netDraw();
@@ -108,7 +113,7 @@
   function netEnd(job, ok) {
     if (job.done) return;
     job.done = true;
-    if (ok) { net.tm[job.key] = Math.round(performance.now() - job.t0); try { LS.set("tm", net.tm); } catch { /* 무시 */ } }
+    if (ok && !job.cold) { net.tm[job.key] = Math.round(performance.now() - job.t0); try { LS.set("tm", net.tm); } catch { /* 무시 */ } }
     netDraw();
   }
   async function readCounted(r, key, job = netStart(key)) {   // 본문을 조각마다 세며 읽는다(Content-Length는 압축 크기라 못 쓴다)
@@ -132,10 +137,10 @@
     } finally { netEnd(job, ok); }
   }
 
-  async function sheets(range) {
+  async function sheets(range, quiet = false) {
     const url = `https://sheets.googleapis.com/v4/spreadsheets/${CFG.SHEET_ID}/values/${encodeURIComponent(range)}?valueRenderOption=UNFORMATTED_VALUE`;
     const t0 = performance.now();
-    const job = netStart(netKey(range));
+    const job = quiet ? { done: true, got: 0, est: 1, t0, ms: 1 } : netStart(netKey(range));
     let r;
     try { r = await fetch(url, { headers: { Authorization: `Bearer ${state.token.access_token}` } }); } catch (e) { netEnd(job); throw e; }
     if (!r.ok) netEnd(job);
@@ -147,19 +152,20 @@
       throw new AuthError("이 계정은 아직 접근 권한이 없습니다.", true);
     }
     if (!r.ok) throw Object.assign(new Error(`시트 읽기 실패 (${r.status})`), { status: r.status });
-    const body = await readCounted(r, netKey(range), job);
+    const body = quiet ? await r.text() : await readCounted(r, netKey(range), job);
+    try { LS.set("warm", Date.now()); } catch { /* 저장 공간 부족은 무시 */ }
     if (window.STK_DEBUG) console.log(`[sheets] ${range} ${Math.round(performance.now() - t0)}ms ${Math.round(body.length / 1024)}KB`);
     return JSON.parse(body).values || [];
   }
   // 종목코드 → 행 번호(company·own·flow_s·biz). 지난번 지도를 localStorage에 두고, 읽은 행의 A열이 그 종목인지 확인한다 —
   // 왕복 한 번(A열 전체 읽기)을 아낀다. 행이 바뀌었으면 지도를 새로 받아 다시 읽는다.
-  async function rowOf(tab, code, fresh) {
+  async function rowOf(tab, code, fresh, quiet) {
     const k = `rows:${tab}`;
     if (fresh || !state[k]) {
       const saved = !fresh && LS.get(k, null);
       if (saved && Date.now() - saved.t < 3 * 86400000) state[k] = new Map(Object.entries(saved.m));
       else {
-        const col = await sheets(`${tab}!A:A`);
+        const col = await sheets(`${tab}!A:A`, quiet);
         state[k] = new Map(col.map((r, idx) => [pad(r[0] ?? ""), idx + 1]));
         try { LS.set(k, { t: Date.now(), m: Object.fromEntries(state[k]) }); } catch { /* 저장 공간 부족은 무시 */ }
         state[k].fresh = true;
@@ -167,13 +173,13 @@
     }
     return state[k].get(code) || null;
   }
-  async function rowCell(tab, col, code) {
+  async function rowCell(tab, col, code, quiet) {
     for (let i = 0; i < 2; i++) {
       const fresh = i > 0;
-      const row = await rowOf(tab, code, fresh);
+      const row = await rowOf(tab, code, fresh, quiet);
       if (!row) { if (state[`rows:${tab}`].fresh) return null; continue; }   // 옛 지도에 없으면 새 지도로 한 번 더
       let v;
-      try { v = await sheets(`${tab}!A${row}:${col}${row}`); }
+      try { v = await sheets(`${tab}!A${row}:${col}${row}`, quiet); }
       catch (e) {         // 400 = 행이 탭 범위 밖(탭이 줄어든 뒤 옛 지도) → 지도를 새로 받아 한 번 더, 새 지도로도 그러면 '없음'
         if (e.status !== 400) throw e;
         if (state[`rows:${tab}`].fresh) return null;
@@ -187,6 +193,63 @@
     return null;
   }
   const pad = (c) => String(c).padStart(6, "0");
+
+  // ---------------- 기기 사본(IndexedDB 'stkler'): 한 번 본 데이터는 바로 그리고, 뒤에서 시트를 읽어 달라졌으면 화면을 다시 그린다
+  const KEEP_MS = 7 * 86400000;
+  let dbp = null;
+  const idb = (mode, fn) => (dbp ||= new Promise((ok, no) => {
+    const q = indexedDB.open("stkler", 1);
+    q.onupgradeneeded = () => q.result.createObjectStore("kv");
+    q.onsuccess = () => ok(q.result);
+    q.onerror = () => no(q.error);
+  })).then((db) => new Promise((ok, no) => {
+    const tx = db.transaction("kv", mode), q = fn(tx.objectStore("kv"));
+    tx.oncomplete = () => ok(q?.result);
+    tx.onerror = tx.onabort = () => no(tx.error);
+  })).catch(() => null);                       // 사생활 보호 모드 등 저장소가 없으면 사본 없이 그대로 동작
+  const dropCopies = () => idb("readwrite", (o) => o.clear());
+  const pruneCopies = () => idb("readwrite", (o) => {
+    const q = o.openCursor();
+    q.onsuccess = () => { const c = q.result; if (c) { if (Date.now() - c.value.t > KEEP_MS) c.delete(); c.continue(); } };
+    return q;
+  });
+  /** key의 사본이 있으면 그것을 바로 돌려주고 뒤에서 load(quiet=true) → 달라졌으면 fresh(값) 뒤 화면을 다시 그린다. 없으면 기다려 받는다. */
+  async function copyFirst(key, load, fresh) {
+    const token = state.token;
+    const save = (v) => { if (v != null && state.token === token) idb("readwrite", (o) => o.put({ t: Date.now(), v }, key)); };
+    const old = await idb("readonly", (o) => o.get(key));
+    if (!old || Date.now() - old.t > KEEP_MS) { const v = await load(false); save(v); return v; }
+    const hash = location.hash;
+    load(true).then((v) => {
+      if (v == null || state.token !== token) return;
+      save(v);
+      if (JSON.stringify(v) === JSON.stringify(old.v)) return;
+      fresh(v);
+      redraw(hash);
+    }).catch((e) => { if (e instanceof AuthError && state.token === token) logout(e.message, e.noAccess); });   // 그 밖의 실패는 사본으로 계속
+    return old.v;
+  }
+  let redrawT = 0;
+  function redraw(hash) {                      // 여러 개가 잇달아 오면 한 번만. 입력·창을 쓰는 중이면 건드리지 않는다(다음 화면부터 새 값)
+    clearTimeout(redrawT);
+    redrawT = setTimeout(async () => {
+      if (location.hash !== hash || /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName || "") || document.querySelector(".panel")) return;
+      const y = window.scrollY, v = $("#view");
+      v.style.minHeight = `${v.offsetHeight}px`;       // 다시 그리는 동안 스크롤 자리를 지킨다
+      await route();
+      window.scrollTo(0, y);
+      setTimeout(() => { v.style.minHeight = ""; }, 1500);
+    }, 400);
+  }
+  // 보고 있는 동안 1분마다 한 칸을 읽어 시트가 잠들지 않게 한다(마지막 조작 뒤 30분까지만)
+  let lastUse = Date.now();
+  ["click", "keydown", "scroll", "touchstart"].forEach((n) => window.addEventListener(n, () => { lastUse = Date.now(); }, { passive: true }));
+  function keepWarm() {
+    if (CFG.API_URL === "local" || !state.token || document.visibilityState !== "visible" || Date.now() - lastUse > 30 * 60000) return;
+    if (Date.now() - LS.get("warm", 0) > 50000) sheets("universe!A1", true).catch(() => {});
+  }
+  setInterval(keepWarm, 60000);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { lastUse = Date.now(); keepWarm(); } });
 
   async function api(action, params = {}) {
     if (CFG.API_URL === "local") {
@@ -206,7 +269,7 @@
       return r.ok ? r.json() : {};
     }
     if (action === "universe") {
-      const [h, ...rows] = await sheets("universe!A:F");
+      const [h, ...rows] = await sheets("universe!A:F", !!state.universe.length);
       if (!h) return [];
       const i = (k) => h.indexOf(k);
       return rows.filter((r) => r[i("code")] !== undefined && r[i("code")] !== "")
@@ -215,24 +278,32 @@
     }
     if (action === "screen") {             // 스크리너 지표 표 — 세션 동안 한 번만 읽는다
       if (!state.screen) {
-        const [h, ...rows] = await sheets("screen!A:CZ");
-        state.screen = (rows || []).map((r) => Object.fromEntries(h.map((k, i) => [k, k === "code" ? pad(r[i]) : r[i] === "" ? null : r[i]])));
+        state.screen = await copyFirst("screen", async (quiet) => {
+          const [h, ...rows] = await sheets("screen!A:CZ", quiet);
+          return (rows || []).map((r) => Object.fromEntries(h.map((k, i) => [k, k === "code" ? pad(r[i]) : r[i] === "" ? null : r[i]])));
+        }, (v) => { state.screen = v; });
       }
       return state.screen;
     }
     if (action === "insight") {            // 인사이트 탭 — 10분 동안 다시 읽지 않는다
       const c = (state.insight ||= {})[params.tab];
       if (c && Date.now() - c.t < 600000) return c.rows;
-      const [h, ...rows] = await sheets(`${params.tab}!A:Z`);
       const keep = new Set(["code", "rcept_no", "date", "aid", "oid", "id"]);
-      const out = (rows || []).map((r) => Object.fromEntries((h || []).map((k, i) => [k, r[i] === "" || r[i] == null ? null : keep.has(k) ? String(r[i]) : r[i]])))
+      const put = (v) => { (state.insight ||= {})[params.tab] = { t: Date.now(), rows: v }; };
+      const out = await copyFirst(`insight:${params.tab}`, async (quiet) => {
+        const [h, ...rows] = await sheets(`${params.tab}!A:Z`, quiet);
+        return (rows || []).map((r) => Object.fromEntries((h || []).map((k, i) => [k, r[i] === "" || r[i] == null ? null : keep.has(k) ? String(r[i]) : r[i]])))
         .map((r) => (r.code && /^\d{1,6}$/.test(r.code) ? { ...r, code: pad(r.code) } : r));
-      state.insight[params.tab] = { t: Date.now(), rows: out };
+      }, put);
+      put(out);
       return out;
     }
     if (action === "biz") return api("rowjson", { tab: "biz", col: "E", code: params.code });   // 사업정보 (code, updated, lvl, src, json)
-    if (action === "rowjson") return rowCell(params.tab, params.col, params.code);   // 종목당 한 줄 JSON 탭(biz·own·flow_s)
-    if (action === "company") return rowCell("company", "C", params.code);
+    if (action === "rowjson") return copyFirst(`${params.tab}:${params.code}`, (quiet) => rowCell(params.tab, params.col, params.code, quiet), (v) => {
+      if (params.tab === "biz") (state.bizCache ||= new Map()).set(params.code, v);
+      (state.rowCache ||= new Map()).set(`${params.tab}:${params.code}`, Promise.resolve(v));
+    });   // 종목당 한 줄 JSON 탭(biz·own·flow_s)
+    if (action === "company") return copyFirst(`company:${params.code}`, (quiet) => rowCell("company", "C", params.code, quiet), (v) => state.cache.set(params.code, v));
     return null;
   }
 
@@ -284,9 +355,11 @@
   function logout(msg, noAccess = false) {
     // 토큰은 버리기만 한다. revoke하면 구글에 준 동의 자체가 취소돼 다음 로그인 때 동의 화면을 처음부터 다시 거친다.
     sessionStorage.removeItem("stk:token");
+    if (!msg || noAccess) dropCopies();
     if (!msg || noAccess) localStorage.removeItem("stk:universe");   // 직접 로그아웃했거나 권한이 없으면 지운다
     state.token = null;
-    state.codeRows = null;
+    state.rowCache = null;
+    state.bizCache = null;
     state.screen = null;
     state.insight = null;
     state.cache.clear();
@@ -299,6 +372,7 @@
   async function start() {
     $("#login").hidden = true;
     $("#app").hidden = false;
+    pruneCopies();
     const cached = LS.get("universe", null)?.rows || [];
     state.universe = cached;
     const [, code] = location.hash.split("/");
@@ -463,13 +537,58 @@
     box.className = "chart";
     body.appendChild(box);
     const c = C();
-    const chart = echarts.init(box, null, { renderer: "svg" });
+    const chart = EC.init(box, null, { renderer: "svg" });
     chart.setOption({ color: c.s, tooltip: { trigger: "item", valueFormatter: (v) => `${f(v)} (${fmt.pct((v / tot) * 100)})` },
       legend: { type: "scroll", bottom: 0, textStyle: { color: c.text2 } },
       series: [{ type: "pie", radius: ["42%", "70%"], center: ["50%", "45%"], data: items.map(([name, value]) => ({ name, value })),
         label: { color: c.text2, formatter: (p) => `${p.name}\n${fmt.n(p.percent, 1)}%` }, itemStyle: { borderColor: c.surface, borderWidth: 2 } }] });
     state.charts.push(chart);
   }
+
+  /** 차트 만들기 — echarts.init과 쓰는 법이 같다. 세 가지를 한곳에서 챙긴다:
+   *  1) 위쪽 범례(legend.top 0)를 HTML로 바꿔 차트 위에 둔다 — 이름이 길거나 화면이 좁아 여러 줄이 돼도 그림·축과 겹치지 않는다(누르면 계열 끄기).
+   *  2) 카드 폭이 바뀌면(회전·창 크기·메뉴) 스스로 다시 맞춘다.  3) 말풍선이 화면 밖으로 나가지 않는다. */
+  /** 좁은 화면에선 탭이 한 줄로 밀린다 — 고른 탭이 보이게 */
+  function showOnTab() {
+    document.querySelectorAll("#view .tabs .on, #view .subtabs .on").forEach((a) => {
+      const p = a.parentElement;
+      p.scrollLeft = a.offsetLeft - (p.clientWidth - a.offsetWidth) / 2;
+    });
+  }
+
+  const EC = {
+    init(box, theme, opts) {
+      const chart = echarts.init(box, theme, opts);
+      const set = chart.setOption.bind(chart);
+      let lg = null;
+      const fit = () => {                        // 범례가 차지한 만큼 차트 높이를 줄여 카드 크기를 비슷하게 유지
+        if (!box.isConnected) return;
+        box.style.height = "";
+        if (lg) box.style.height = `${Math.max(190, box.clientHeight - lg.offsetHeight)}px`;
+        chart.resize();
+      };
+      chart.setOption = (opt, ...a) => {
+        if (opt.tooltip) opt.tooltip.confine = true;
+        if (opt.legend?.top === 0 && Array.isArray(opt.series)) {
+          const ser = opt.series.filter((x) => x.name);
+          opt.legend = { show: false };
+          if (opt.grid) opt.grid.top = 14;
+          lg ||= box.parentNode.insertBefore(document.createElement("div"), box);
+          lg.className = "lgd";
+          lg.innerHTML = ser.map((x) => `<button type="button" title="${esc(x.name)}"><i class="${
+            x.type === "line" ? (x.lineStyle?.type === "dashed" ? "ln dash" : "ln") : ""}" style="color:${x.itemStyle?.color || "inherit"}"></i><span>${esc(x.name)}</span></button>`).join("");
+          [...lg.children].forEach((b, i) => { b.onclick = () => { b.classList.toggle("off"); chart.dispatchAction({ type: "legendToggleSelect", name: ser[i].name }); }; });
+        }
+        set(opt, ...a);
+        if (lg) fit();
+      };
+      if (window.ResizeObserver) new ResizeObserver((_, ro) => {
+        if (chart.isDisposed()) return ro.disconnect();
+        if (box.clientWidth && box.clientWidth !== chart.getWidth()) fit();      // 그린 폭과 비교 — 차트를 넣는 순간 스크롤바가 생겨 줄어드는 것도 잡는다
+      }).observe(box);
+      return chart;
+    },
+  };
 
   function card(root, o) {
     const el = document.createElement("div");
@@ -499,7 +618,7 @@
     box.className = "chart";
     body.appendChild(box);
     const c = C();
-    const chart = echarts.init(box, null, { renderer: "svg" });
+    const chart = EC.init(box, null, { renderer: "svg" });
     const many = data.length > 24;
     chart.setOption({
       animation: false,
@@ -624,7 +743,7 @@
     box.className = "chart";
     body.appendChild(box);
     const c = C();
-    const chart = echarts.init(box, null, { renderer: "svg" });
+    const chart = EC.init(box, null, { renderer: "svg" });
     const last = pts.length - 1;
     chart.setOption({
       animation: false, textStyle: { fontFamily: "Pretendard Variable, Pretendard, sans-serif" },
@@ -1129,7 +1248,7 @@
       box.className = "chart";
       body.appendChild(box);
       const c = C();
-      const chart = echarts.init(box, null, { renderer: "svg" });
+      const chart = EC.init(box, null, { renderer: "svg" });
       const last = pts.length - 1;
       chart.setOption({
         animation: false, textStyle: { fontFamily: "Pretendard Variable, Pretendard, sans-serif" },
@@ -1679,7 +1798,7 @@
           ["tot", x.total ?? null]]));
         const ser = labs.map((l, i) => ({ name: l, key: "u" + i, type: "line" }));
         if (!labs.length) ser.push({ name: "평균", key: "tot", type: "line" });
-        card(g3, { title: "부문별 가동률", sub: "정기보고서 '생산설비' 표 · %", data: d, fmt: fmt.pct, series: ser });
+        card(g3, { title: "부문별 가동률", sub: "정기보고서 '생산설비' 표 · % · 세로축은 값 범위에 맞춤", data: d, fmt: fmt.pct, scale: true, series: ser });
       }
     }
 
@@ -1909,9 +2028,10 @@
       `<div class="tabs">${TABS.map(([k, t]) => `<a class="tab ${k === tab ? "on" : ""}" href="#/${code}/${k}">${t}</a>`).join("")}</div>` +
       (subs ? `<div class="subtabs">${subs.map(([k, t]) => `<a class="${k === sub ? "on" : ""}" href="#/${code}/${tab}/${k}">${t}</a>`).join("")}</div>` : "") +
       controls(sub === "sim" ? "sim" : tab);
+    showOnTab();
     if (tab === "business") return business(view, co, sub);
     if (sub === "sim") {                       // 가치평가(밴드) — docs/valuation.js
-      return window.STK_VAL(view, co, { fmt, esc, css, LS, echarts, rows, charts: state.charts,
+      return window.STK_VAL(view, co, { fmt, esc, css, LS, echarts: EC, rows, charts: state.charts,
         viewMode: () => state.view, rerender: () => showCompany(code, tab, sub) });
     }
     for (const [title, keys] of LAYOUT[subs ? `${tab}/${sub}` : tab] || LAYOUT.summary) {
@@ -2057,10 +2177,10 @@
   function showPage(name, sub) {
     disposeCharts();
     $("#updated").textContent = "";
-    const ctx = { view: $("#view"), api, fmt, esc, LS, sub, css, echarts: window.echarts, charts: state.charts,
+    const ctx = { view: $("#view"), api, fmt, esc, LS, sub, css, echarts: EC, charts: state.charts,
       card, pieCard, section, rows, yearly, series, monthlyValuation, addCopy, universe: () => state.universe, viewMode: () => state.view,
       onAuth: (e) => (e instanceof AuthError ? (logout(e.message, e.noAccess), true) : false) };
-    Promise.resolve(window.STK_PAGES[name](ctx)).catch((e) => { if (!ctx.onAuth(e)) $("#view").innerHTML = `<div class="loading err">${esc(e.message)}</div>`; });
+    Promise.resolve(window.STK_PAGES[name](ctx)).then(showOnTab).catch((e) => { if (!ctx.onAuth(e)) $("#view").innerHTML = `<div class="loading err">${esc(e.message)}</div>`; });
   }
 
   // ------------------------------------------------------------------ 버전 이력 (docs/changelog.json)

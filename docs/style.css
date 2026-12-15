@@ -293,7 +293,7 @@ table.data thead th { color: var(--muted); font-weight: 500; position: sticky; t
 .chips2 button { border: 1px solid var(--line); background: var(--surface); color: var(--text2); border-radius: 999px; padding: 5px 12px; font-size: 13px; }
 .chips2 button.on { background: var(--accent-soft); color: var(--accent); border-color: transparent; font-weight: 600; }
 .chk { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; color: var(--text2); }
-.ins-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 14px; }
+.ins-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(380px, 100%), 1fr)); gap: 14px; }
 .ins-grid2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: start; }
 @media (max-width: 1100px) { .ins-grid2 { grid-template-columns: 1fr; } }
 .ins-card { max-height: 640px; overflow: auto; }
@@ -305,7 +305,7 @@ table.data thead th { color: var(--muted); font-weight: 500; position: sticky; t
 a.co { color: var(--accent); font-weight: 600; margin-right: 4px; }
 .scr-t a { color: var(--text); }
 .scr-t a:hover, .feed a:hover { text-decoration: underline; }
-.news { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 12px; }
+.news { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr)); gap: 12px; }
 .news-i { display: grid; gap: 6px; padding: 14px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
 .news-i:hover { border-color: var(--muted); }
 .news-i p { margin: 0; color: var(--text2); font-size: 13px; line-height: 1.55; }
@@ -402,3 +402,63 @@ td .tag, .data .tag { font-size: 11px; color: var(--muted); border: 1px solid va
 .lprog .lbar { height: 4px; border-radius: 2px; background: var(--surface2); overflow: hidden; }
 .lprog .lbar i { display: block; height: 100%; width: 0; background: var(--accent); border-radius: 2px; transition: width .2s ease-out; }
 .lprog span { display: block; margin-top: 6px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* 차트 위 범례 (app.js EC) — 길면 줄이 늘어나고 차트와 겹치지 않는다. 누르면 계열 끄기/켜기 */
+.lgd { display: flex; flex-wrap: wrap; gap: 2px 12px; padding: 4px 0; }
+.lgd button { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; border: 0; background: none; padding: 1px 0; color: var(--text2); font-size: 12px; text-align: left; }
+.lgd button.off { opacity: .4; text-decoration: line-through; }
+.lgd span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lgd i { flex: none; width: 10px; height: 10px; border-radius: 2px; background: currentColor; }
+.lgd i.ln { width: 14px; height: 0; border-radius: 0; background: none; border-top: 3px solid currentColor; }
+.lgd i.ln.dash { border-top: 2px dashed currentColor; }
+
+/* 좁은 화면 공통 (v1.25) — 파일 맨 끝에 둔다: 위 기본 규칙을 덮어야 한다 */
+.ins-card, .news-i, .hgrid > *, .hgrid2 > *, .ins-grid2 > * { min-width: 0; }
+.feed li, .sig, .news-i { overflow-wrap: anywhere; }
+@media (max-width: 860px) {
+  input, select, textarea { font-size: 16px !important; }              /* 16px보다 작으면 아이폰이 입력할 때 화면을 확대해 버린다 */
+  .co-head { padding: 12px 12px 10px; }
+  .co-title { flex-wrap: wrap; gap: 2px 10px; }
+  .co-title h1 { font-size: 20px; }
+  .co-title .px { font-size: 18px; }
+  .metrics { gap: 3px 12px; margin-top: 6px; font-size: 12px; }
+  .metrics span { padding: 0; border-left: 0; }
+  .tabs, .subtabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; position: relative; }      /* 여러 줄로 쌓지 않고 옆으로 민다 */
+  .tabs::-webkit-scrollbar, .subtabs::-webkit-scrollbar { display: none; }
+  .tabs { padding: 10px 12px 0; }
+  .tab, .subtabs a { flex: none; white-space: nowrap; }
+  .subtabs { margin: 0 12px; padding-top: 8px; gap: 16px; }
+  .subtabs a { margin-bottom: 0; }
+  .ctrl { padding: 10px 12px; gap: 6px; }
+  .seg button { padding: 6px 7px; font-size: 13px; white-space: nowrap; }
+  .ins-tabs { padding: 0; }
+  .sec-title { margin: 6px 12px 8px; font-size: 16px; }
+  .grid { gap: 10px; }
+  .card { padding: 12px 12px 8px; }
+  .card h3 { flex-wrap: wrap; gap: 2px 8px; }
+  .card .chart { height: 250px; }
+  .card .vchart { height: 320px; }
+  .card .empty { height: 130px; }
+  .loading { padding: 40px 16px; }
+  table.data th, table.data td { padding: 6px; }
+  .tbl-wrap table.data td:first-child, .tbl-wrap table.data th:first-child { max-width: 42vw; overflow: hidden; text-overflow: ellipsis; }
+  .home, .ins, .scr { padding: 14px 12px 32px; }
+  .home .grid { padding-left: 0; padding-right: 0; }
+  .home .sec-title { margin-left: 0; margin-right: 0; }
+  .list a { grid-template-columns: 52px minmax(0, 1fr) auto; gap: 8px; padding: 10px 12px; }
+  .list a > :nth-child(3) { display: none; }                            /* 시장 구분은 뺀다 */
+  .list b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ins-card .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .ins-card .stat { padding: 8px; }
+  table.comp th, table.comp td { white-space: normal !important; }
+  .scr-bar { flex-wrap: wrap; }
+  .scr-bar b, .scr-bar .btn { white-space: nowrap; }
+  .cmp-search { width: 100%; }
+  .pf-add { padding: 10px 0; }
+  .pf-add input { flex: 1 1 120px; width: auto; min-width: 0; }
+  .kpis { grid-template-columns: 1fr 1fr; }
+  .login-card { padding: 28px 20px; margin: 0 12px; }
+  .embed-wrap { height: calc(100dvh - 59px); }
+  .panel-box { width: 96vw; height: 90dvh; }
+  .side { height: 100dvh; }
+}
