@@ -88,7 +88,7 @@
     if (live.length) bar.firstChild.style.width = `${Math.max(p, 4)}%`;
     const kb = jobs.reduce((a, j) => a + j.got, 0) / 1024;
     const wake = live.length && live.every((j) => j.cold && !j.got);
-    const names = wake ? "데이터 시트를 여는 중 — 오랜만에 열면 10초 남짓 걸립니다" : [...new Set(live.map((j) => j.name + (j.got ? " 받는 중" : " 요청 중")))].join(" · ");
+    const names = wake ? "데이터 시트를 여는 중 — 오랜만에 열면 5초쯤 걸립니다" : [...new Set(live.map((j) => j.name + (j.got ? " 받는 중" : " 요청 중")))].join(" · ");
     const txt = live.length ? `${p}% · ${kb >= 1024 ? (kb / 1024).toFixed(1) + "MB" : Math.round(kb) + "KB"}${names ? " · " + names : ""}` : "";
     document.querySelectorAll(".loading:not(.err)").forEach((el) => {     // 화면의 '불러오는 중' 자리마다 막대를 붙인다
       let pr = el.querySelector(".lprog");
@@ -98,13 +98,13 @@
       pr.querySelector("span").textContent = txt;
     });
   }
-  // 시트는 한동안 안 읽으면 잠든다 — 깨어 있으면 0.2초, 자다 깨면 11~14초(2026-12-15 실측, 620만 칸). 4분 쉬면 잠들고 1분은 괜찮다.
+  // 시트는 한동안 안 읽으면 잠든다 — 깨어 있으면 0.2초, 자다 깨면 약 4~5초(2026-12-15 실측, 132만 칸. 620만 칸일 때는 11~14초). 4분 쉬면 잠들고 1분은 괜찮다.
   const COLD_AFTER = 90000;
   const isCold = () => CFG.API_URL !== "local" && Date.now() - LS.get("warm", 0) > COLD_AFTER;
   function netStart(key) {                    // 요청을 보내기 전에 등록 — 응답 대기 시간도 진행률에 든다
     const tab = key.split("!")[0];
     const cold = isCold();
-    const job = { key, name: NET_NAMES[tab] || tab, got: 0, t0: performance.now(), cold, ms: cold ? 13000 : net.tm[key] || 1500,
+    const job = { key, name: NET_NAMES[tab] || tab, got: 0, t0: performance.now(), cold, ms: cold ? 5000 : net.tm[key] || 1500,
       est: net.sz[key] || (key.endsWith("!A:A") ? 30e3 : NET_GUESS[tab]) || 100e3, done: false };
     net.jobs.set(++net.seq, job);
     netDraw();
