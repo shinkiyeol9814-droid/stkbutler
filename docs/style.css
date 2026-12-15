@@ -417,6 +417,23 @@ td .tag, .data .tag { font-size: 11px; color: var(--muted); border: 1px solid va
 .lgd i.ln { width: 14px; height: 0; border-radius: 0; background: none; border-top: 3px solid currentColor; }
 .lgd i.ln.dash { border-top: 2px dashed currentColor; }
 
+/* 기능맵 (featuremap.js, 임시) */
+.fmap .card { margin-bottom: 12px; }
+.fm-sum { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 6px 0 12px; font-size: 13px; }
+.fm-st { white-space: nowrap; color: var(--text2); }
+.fm-st.ok { color: var(--s3); } .fm-st.part { color: var(--s4); } .fm-st.no { color: var(--muted); } .fm-st.own { color: var(--s1); }
+.fm-row { display: grid; grid-template-columns: 84px minmax(0, 1fr) 52px; gap: 10px; align-items: center; padding: 4px 0; font-size: 13px; }
+.fm-row b { text-align: right; font-variant-numeric: tabular-nums; }
+.fm-bar { display: flex; gap: 2px; height: 10px; }
+.fm-bar i { border-radius: 2px; background: var(--line); }
+.fm-bar i.ok { background: var(--s3); } .fm-bar i.part { background: var(--s4); }
+.fm-t { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 13px; }
+.fm-t th { text-align: left; color: var(--muted); font-weight: 500; font-size: 12px; }
+.fm-t th, .fm-t td { padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; overflow-wrap: anywhere; }
+.fm-t th:nth-child(1) { width: 34%; } .fm-t th:nth-child(2) { width: 56px; } .fm-t th:nth-child(3) { width: 92px; }
+.fm-t th:nth-child(2), .fm-t th:nth-child(3), .fm-t .c { text-align: center; }
+.fm-sub td { color: var(--text2); font-weight: 700; background: var(--surface2); padding: 5px 8px; }
+
 /* 좁은 화면 공통 (v1.25) — 파일 맨 끝에 둔다: 위 기본 규칙을 덮어야 한다 */
 .ins-card, .news-i, .hgrid > *, .hgrid2 > *, .ins-grid2 > * { min-width: 0; }
 .feed li, .sig, .news-i { overflow-wrap: anywhere; }
@@ -465,5 +482,7 @@ td .tag, .data .tag { font-size: 11px; color: var(--muted); border: 1px solid va
   .login-card { padding: 28px 20px; margin: 0 12px; }
   .embed-wrap { height: calc(100dvh - 59px); }
   .panel-box { width: 96vw; height: 90dvh; }
+  .fm-t th, .fm-t td { padding: 7px 4px; }
+  .fm-t th:nth-child(2) { width: 34px; } .fm-t th:nth-child(3) { width: 66px; }
   .side { height: 100dvh; }
 }

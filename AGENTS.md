@@ -88,6 +88,7 @@ AI 코딩 에이전트(Claude Code 등)를 위한 프로젝트 가이드. 코드
 | `docs/insight.js` | 인사이트 화면 — `window.STK_PAGES.insight` |
 | `docs/compare.js` · `docs/portfolio.js` | 기업비교(`#/compare/{코드,…}`, 최대 5개 — localStorage `stk:cmp`) · 포트폴리오(`#/portfolio`, 보유 수량·평단 — localStorage `stk:pf`, 시세는 screen 탭) |
 | `tools/probe_own.py` | 주주·자사주·공급계약 수집 시험(`probe.yml` 입력 `mode=own`/`own-raw`, `dump`=계정 이름 정규식) |
+| `docs/featuremap.js` | ETC > 기능맵(`#/featuremap`, 임시) — 비교 서비스 이름은 'B사'로만 적는다(공개 리포). 기능을 더하면 `ROWS`의 상태도 고칠 것 |
 | `docs/valuation.js` | 종목 화면 '가치평가' 탭(`#/{코드}/sim`) — `window.STK_VAL`. Stkapp 가치평가 시뮬레이터를 옮긴 것 |
 | `docs/changelog.json` | 앱의 '버전 이력'(사이드바 위 버전 단추). **아래 '버전 이력 규칙' 참고** |
 | `docs/config.js` | OAuth 클라이언트 ID·시트 ID(공개 값). `?local` 로컬 모드, `?surge=local` |
