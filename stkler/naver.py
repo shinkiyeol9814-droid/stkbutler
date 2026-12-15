@@ -151,7 +151,14 @@ def consensus(code, frq=0):
     # frq=1이면 분기 — 실적 4분기 + 추정 3분기(2026-12-14 확인)
     url = (f"{WISE}/ajax/c1050001_data.aspx?flag=2&cmp_cd={code}&finGubun=MAIN&frq={frq}"
            f"&sDT={time.strftime('%Y%m%d')}&chartType=svg")
-    r = _S.get(url, timeout=10, headers={**H, "Referer": f"{WISE}/c1050001.aspx?cmp_cd={code}"})
+    for i in range(3):                                   # 한 번 끊기면 그날 추정치가 통째로 빠진다(2026-12-15 000660)
+        try:
+            r = _S.get(url, timeout=10, headers={**H, "Referer": f"{WISE}/c1050001.aspx?cmp_cd={code}"})
+            break
+        except requests.RequestException:
+            if i == 2:
+                raise
+            time.sleep(2 * (i + 1))
     if r.status_code != 200:
         raise RuntimeError(f"HTTP {r.status_code} wisereport {code}")
     out = []
