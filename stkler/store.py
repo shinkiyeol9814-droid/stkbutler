@@ -62,10 +62,57 @@ SCHEMA = {
 }
 
 
-# 앱(docs/app.js)이 읽는 탭 — VIEW_SHEET_ID가 있으면 이 탭만 '화면용 시트'에 둔다(원본 시트는 커서 여는 데 10초 넘게 걸린다).
-# 배치도 이 탭은 화면용 시트에서 읽고 쓴다(두 벌 쓰지 않는다). 앱이 새 탭을 읽게 되면 여기에도 넣을 것.
-VIEW_TABS = ("universe", "company", "screen", "own", "flow_s", "biz", "market", "sector", "industry", "econ",
-             "disclosure", "research", "news", "signal")
+# 큰 원본 탭은 시트에 '종목당 한 줄'로 묶어 둔다 — 칸 수가 많으면 구글이 파일을 여는 데 오래 걸린다(2026-12-15, 620만 칸에 11~14초).
+# 실제 탭 이름은 '{탭}_c', 열은 (code, json), json은 code를 뺀 SCHEMA 순서의 줄 목록 [[...], ...].
+# 같은 code가 여러 줄이면 위에서부터 이어 붙인다: append는 뒤에 줄만 더하고(싸다), replace가 다시 한 줄로 모은다.
+# 쓰는 쪽(batch·build)은 모른다 — read/replace/append가 예전과 같은 dict 목록을 주고받는다.
+PACKED = ("price_m", "dart_q", "dart_y")
+PACK_HDR = ["code", "json"]
+PACK_MAX = 45000      # 셀 한도 50,000자
+
+
+def _num(v):
+    """'123' → 123. 되돌렸을 때 글자가 똑같은 것만 숫자로 바꾼다(앞자리 0, 끝자리 0은 글자 그대로)."""
+    if isinstance(v, str) and v and len(v) < 16:
+        for f in (int, float):
+            try:
+                if str(f(v)) == v and v[-1].isdigit():
+                    return f(v)
+            except ValueError:
+                pass
+    return v
+
+
+def pack(tab, rows):
+    """dict 목록 → [[code, json], ...] (종목당 한 줄, 길면 나눈다). 종목 안의 줄 순서는 지킨다."""
+    cols = SCHEMA[tab][1:]
+    by = {}
+    for r in rows:
+        by.setdefault(str(r["code"]), []).append(
+            json.dumps([_num(_cell(r.get(c))) for c in cols], ensure_ascii=False, separators=(",", ":")))
+    out = []
+    for code, items in by.items():
+        part, size = [], 0
+        for s in items:
+            if part and size + len(s) > PACK_MAX:
+                out.append([code, f"[{','.join(part)}]"])
+                part, size = [], 0
+            part.append(s)
+            size += len(s) + 1
+        out.append([code, f"[{','.join(part)}]"])
+    return out
+
+
+def unpack(tab, vals):
+    """[[code, json], ...](머리 줄 빼고) → dict 목록. 값은 예전 read처럼 모두 글자."""
+    cols = SCHEMA[tab][1:]
+    by = {}
+    for r in vals:
+        if len(r) > 1 and r[0] != "" and r[1]:
+            code = str(r[0])
+            by.setdefault(code.zfill(6) if code.isdigit() else code, []).extend(json.loads(r[1]))
+    return [{"code": code, **dict(zip(cols, (str(v) for v in row + [""] * (len(cols) - len(row)))))}
+            for code, rows in by.items() for row in rows]
 
 
 def _cell(v):
@@ -130,6 +177,8 @@ class LocalStore:
 
 class SheetStore:
     CHUNK = 5000      # 한 번에 보내는 행 수 (요청 크기·분당 쓰기 한도 고려)
+    PACK_ROWS = 12000 # 묶은 탭이 이 줄 수를 넘으면 append가 다시 모은다(종목 약 2,800)
+    PACK_CHUNK = 500  # 묶은 탭은 한 줄이 1만 자 안팎
 
     def __init__(self):
         import gspread
@@ -137,24 +186,16 @@ class SheetStore:
         self.gc = gspread.service_account_from_dict(info)
         self.sh = self.gc.open_by_key(_env("SHEET_ID"))
         self._ws = {w.title: w for w in self.sh.worksheets()}
-        self.view = None
-        if _env("VIEW_SHEET_ID"):
-            self.view = self.gc.open_by_key(_env("VIEW_SHEET_ID"))
-            got = {w.title: w for w in self.view.worksheets()}
-            # 옮기지 않은 탭이 있는데 그냥 돌면 빈 탭을 새로 만들어 받은 것을 처음부터 다시 받게 된다 → 멈춘다
-            miss = [t for t in VIEW_TABS if t in self._ws and t not in got]
-            if miss:
-                raise RuntimeError(f"화면용 시트에 없는 탭: {', '.join(miss)} — split.yml(copy)을 먼저 돌리세요")
-            for t in VIEW_TABS:
-                self._ws.pop(t, None)
-                if t in got:
-                    self._ws[t] = got[t]
         self._hdr_ok = set()
+
+    def packed(self, tab):
+        """묶은 탭을 쓰는가 — 묶은 탭이 있거나, 옛 탭도 없으면(새 시트) 그렇다."""
+        return tab in PACKED and (f"{tab}_c" in self._ws or tab not in self._ws)
 
     def ws(self, tab):
         if tab not in self._ws:
-            hdr = SCHEMA[tab]
-            w = (self.view if self.view and tab in VIEW_TABS else self.sh).add_worksheet(title=tab, rows=2, cols=len(hdr))
+            hdr = PACK_HDR if tab.endswith("_c") else SCHEMA[tab]
+            w = self.sh.add_worksheet(title=tab, rows=2, cols=len(hdr))
             w.update([hdr], "A1")
             self._ws[tab] = w
             self._hdr_ok.add(tab)
@@ -171,6 +212,8 @@ class SheetStore:
         return w
 
     def read(self, tab):
+        if self.packed(tab):
+            return unpack(tab, self.ws(f"{tab}_c").get_all_values()[1:])
         vals = self.ws(tab).get_all_values()
         if not vals:
             return []
@@ -178,22 +221,26 @@ class SheetStore:
         return [dict(zip(hdr, r)) for r in vals[1:] if any(r)]
 
     def replace(self, tab, rows):
-        w = self.ws(tab)
+        if self.packed(tab):
+            return self._write(self.ws(f"{tab}_c"), PACK_HDR, pack(tab, rows), self.PACK_CHUNK)
         hdr = SCHEMA[tab]
-        data = [[_cell(r.get(h)) for h in hdr] for r in rows]
+        self._write(self.ws(tab), hdr, [[_cell(r.get(h)) for h in hdr] for r in rows], self.CHUNK)
+
+    def _write(self, w, hdr, data, step):
         # 먼저 지우면 그 사이 앱이 빈 탭을 읽는다 → 지우지 않고 덮어쓴 뒤 남는 아래 줄만 지운다.
         need = len(data) + 1
         if w.row_count < need or w.col_count < len(hdr):
             w.resize(rows=max(need, w.row_count, 2), cols=max(len(hdr), w.col_count))
         w.update([hdr], "A1")
-        for i in range(0, len(data), self.CHUNK):
-            w.update(data[i:i + self.CHUNK], f"A{i + 2}", value_input_option="RAW")
+        for i in range(0, len(data), step):
+            w.update(data[i:i + step], f"A{i + 2}", value_input_option="RAW")
         if w.row_count > need:
             w.batch_clear([f"A{need + 1}:{_col(w.col_count)}{w.row_count}"])
             w.resize(rows=max(need, 2))
 
     def read_cols(self, tab, n):
         """앞 n개 열만 읽는다 — 큰 JSON 열을 건너뛰려고(biz 탭)."""
+        assert tab not in PACKED
         w = self.ws(tab)
         vals = w.get(f"A1:{_col(n)}{max(w.row_count, 1)}")
         if not vals:
@@ -203,6 +250,7 @@ class SheetStore:
 
     def read_where(self, tab, keys, key="code"):
         """key(A열)가 keys에 든 줄만 읽는다."""
+        assert tab not in PACKED
         w = self.ws(tab)
         keys = {str(k) for k in keys}
         where = [i for i, v in enumerate(w.col_values(1)[1:], start=2)
@@ -221,6 +269,7 @@ class SheetStore:
 
     def upsert(self, tab, rows, key="code"):
         """key(A열)가 같은 줄만 그 자리에서 바꾸고, 없는 건 뒤에 붙인다 — 탭 전체를 다시 쓰지 않는다."""
+        assert tab not in PACKED
         if not rows:
             return
         w = self.ws(tab)
@@ -249,11 +298,15 @@ class SheetStore:
     def append(self, tab, rows):
         if not rows:
             return
-        w = self.ws(tab)
-        hdr = SCHEMA[tab]
-        data = [[_cell(r.get(h)) for h in hdr] for r in rows]
-        for i in range(0, len(data), self.CHUNK):
-            w.append_rows(data[i:i + self.CHUNK], value_input_option="RAW", insert_data_option="INSERT_ROWS")
+        if self.packed(tab):
+            w, data, step = self.ws(f"{tab}_c"), pack(tab, rows), self.PACK_CHUNK
+            if w.row_count + len(data) > self.PACK_ROWS:      # 덧붙인 줄이 쌓였으면 종목당 한 줄로 다시 모은다
+                return self.replace(tab, self.read(tab) + [dict(r, code=str(r["code"])) for r in rows])
+        else:
+            hdr = SCHEMA[tab]
+            w, data, step = self.ws(tab), [[_cell(r.get(h)) for h in hdr] for r in rows], self.CHUNK
+        for i in range(0, len(data), step):
+            w.append_rows(data[i:i + step], value_input_option="RAW", insert_data_option="INSERT_ROWS")
 
 
 def _env(k):

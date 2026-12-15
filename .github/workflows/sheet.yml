@@ -1,0 +1,39 @@
+name: Sheet diet
+
+# 원본 시트 칸 수 줄이기(수동) — tools/pack_sheet.py. 탭 목록·묶기·빈 탭 삭제·응답 시간 재기
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        options: [list, pack, drop, probe]
+        default: list
+      arg:
+        description: "pack: 탭 이름(쉼표) · drop: 탭 이름 · probe: 쉬는 초(쉼표)"
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sheet-writer      # 배치가 쓰는 동안 건드리지 않게
+  cancel-in-progress: false
+
+jobs:
+  sheet:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - env:
+          GCP_SA_JSON: ${{ secrets.GCP_SA_JSON }}
+          SHEET_ID: ${{ secrets.SHEET_ID }}
+          MODE: ${{ inputs.mode }}
+          ARG: ${{ inputs.arg }}
+          PYTHONUNBUFFERED: "1"
+        run: python tools/pack_sheet.py "$MODE" "$ARG"

@@ -55,7 +55,6 @@ jobs:
           STORE: sheets
           GCP_SA_JSON: ${{ secrets.GCP_SA_JSON }}
           SHEET_ID: ${{ secrets.SHEET_ID }}
-          VIEW_SHEET_ID: ${{ vars.VIEW_SHEET_ID }}      # 화면용 시트(없으면 모두 SHEET_ID에)
           DART_API_KEY: ${{ secrets.DART_API_KEY }}
           DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
           PYTHONUNBUFFERED: "1"
