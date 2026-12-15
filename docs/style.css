@@ -366,13 +366,18 @@ a.co { color: var(--accent); font-weight: 600; margin-right: 4px; }
 .hgrid2 { display: grid; grid-template-columns: 2fr 1fr; gap: 12px; margin-bottom: 24px; }
 .hcols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 8px; }
 .hcols a { display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px solid var(--line); color: inherit; text-decoration: none; font-size: 13px; }
-.hnews { display: flex; flex-direction: column; margin-top: 6px; }
-.hnews a { display: grid; grid-template-columns: 44px 48px 110px 1fr; gap: 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line);
+.hnews { display: flex; flex-direction: column; margin-top: 6px; max-height: 430px; overflow-y: auto; padding-right: 6px; }
+.hnews a { flex: none; }
+.hseg { margin-left: auto; }
+.hseg button { font-size: 12px; padding: 3px 10px; }
+.hsub { display: flex; justify-content: space-between; gap: 8px; margin-top: 2px; }
+.hsub a { flex: none; margin-left: auto; }
+.hnews a { display: grid; grid-template-columns: 44px 66px 120px minmax(0, 1fr); gap: 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line);
   color: inherit; text-decoration: none; font-size: 13px; }
 .hnews a span:last-child, .hnews a b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hnews .tag { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; text-align: center; }
 input.wish { width: 80px; background: var(--surface2); border: 1px solid var(--line); border-radius: 6px; color: var(--text); padding: 3px 6px; text-align: right; font: inherit; }
-@media (max-width: 900px) { .hgrid { grid-template-columns: 1fr 1fr; } .hgrid2 { grid-template-columns: 1fr; } .hnews a { grid-template-columns: 40px 44px 1fr; } .hnews a span:last-child { grid-column: 1 / -1; } }
+@media (max-width: 900px) { .hgrid { grid-template-columns: 1fr 1fr; } .hgrid2 { grid-template-columns: 1fr; } .hnews a { grid-template-columns: 40px 64px minmax(0, 1fr); } .hnews a span:last-child { grid-column: 1 / -1; } }
 
 /* 기업비교 · 포트폴리오 (v1.20) */
 .cmp-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 4px 0 14px; }

@@ -2048,7 +2048,7 @@
     const list = state.universe.slice(0, 50);
     $("#view").innerHTML = `<div class="home">
       <div class="hgrid" id="hTop"><div class="loading">시장 요약을 불러오는 중…</div></div>
-      <div class="hgrid2"><section class="card" id="hNews"><h3>관심기업 소식</h3><div class="muted small">불러오는 중…</div></section>
+      <div class="hgrid2"><section class="card" id="hNews"><h3>공시 소식</h3><div class="muted small">불러오는 중…</div></section>
         <section class="card" id="hSec"><h3>업종 등락 (1일)</h3><div class="muted small">불러오는 중…</div></section></div>
       <h2>시가총액 상위</h2>
       ${list.length ? `<div class="list">${list.map(([c, n, m, cap]) =>
@@ -2058,7 +2058,7 @@
     homeExtras().catch(() => {});
   }
 
-  /** 홈 위쪽 — 지수 · 시장심리 · 관심기업 소식 · 업종 상위/하위 (인사이트 탭 데이터를 그대로 쓴다) */
+  /** 홈 위쪽 — 지수 · 시장심리 · 공시 소식(주요·전체·관심기업) · 업종 상위/하위 (인사이트 탭 데이터를 그대로 쓴다) */
   async function homeExtras() {
     const alive = () => !location.hash.split("/")[1] && $("#hTop");
     const ud = (v) => (v > 0 ? "up" : v < 0 ? "down" : "");
@@ -2083,17 +2083,34 @@
     $("#hSec").innerHTML = `<h3>업종 등락 (1일)</h3>${ss.length ? `<div class="hcols"><div><div class="muted small">상위</div>${ss.slice(0, 5).map(row).join("")}</div>
       <div><div class="muted small">하위</div>${ss.slice(-5).reverse().map(row).join("")}</div></div>` : `<div class="muted small">업종 데이터가 없습니다.</div>`}`;
     const watch = new Set(LS.get("watch", []));
-    const box = $("#hNews");
-    if (!watch.size) { box.innerHTML = `<h3>관심기업 소식</h3><div class="muted small">종목 화면에서 ★를 눌러 관심기업을 추가하면 공시·리포트가 여기에 모입니다.</div>`; return; }
     const [dis, res] = await Promise.all([api("insight", { tab: "disclosure" }).catch(() => []), api("insight", { tab: "research" }).catch(() => [])]);
     if (!alive()) return;
-    const items = [
-      ...(dis || []).filter((r) => watch.has(r.code)).map((r) => ({ d: String(r.date), k: "공시", name: r.name, t: r.title, u: `https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${r.rcept_no}` })),
-      ...(res || []).filter((r) => watch.has(r.code)).map((r) => ({ d: String(r.date), k: "리포트", name: r.name, t: `${r.title} · ${r.broker || ""}`, u: `https://m.stock.naver.com/research/${r.kind}/${r.id}` })),
-    ].sort((a, b) => (a.d < b.d ? 1 : -1)).slice(0, 12);
-    box.innerHTML = `<h3>관심기업 소식</h3>${items.length ? `<div class="hnews">${items.map((x) =>
-      `<a href="${esc(x.u)}" target="_blank" rel="noopener"><span class="muted small">${esc(mmdd(x.d))}</span><span class="tag">${x.k}</span><b>${esc(x.name || "")}</b><span>${esc(x.t)}</span></a>`).join("")}</div>`
-      : `<div class="muted small">최근 30일 공시·90일 리포트 중 관심기업 소식이 없습니다.</div>`}`;
+    const cap = new Map(state.universe.map((u) => [u[0], u[3] || 0]));
+    const D = (dis || []).map((r) => ({ d: String(r.date), no: String(r.rcept_no), code: r.code, cat: r.cat, k: r.cat || "공시", name: r.name, t: r.title,
+      u: `https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${r.rcept_no}` }));
+    const R = (res || []).filter((r) => watch.has(r.code)).map((r) => ({ d: String(r.date), no: "", k: "리포트", name: r.name, t: `${r.title} · ${r.broker || ""}`,
+      u: `https://m.stock.naver.com/research/${r.kind}/${r.id}` }));
+    const MAJOR = new Set(["실적", "주주가치", "계약·투자", "자본구조", "투자위험"]);      // insight.js IMPORTANT와 같다
+    const byDay = (f) => (a, b) => (a.d !== b.d ? (a.d < b.d ? 1 : -1) : f(a, b));
+    const newest = byDay((a, b) => (a.no < b.no ? 1 : -1));
+    const LISTS = {                              // 하루 수백 건이라 기본은 주요 분류만, 같은 날은 시가총액 큰 순
+      major: ["주요", D.filter((r) => MAJOR.has(r.cat)).sort(byDay((a, b) => (cap.get(b.code) || 0) - (cap.get(a.code) || 0))), "주요 공시가 없습니다."],
+      all: ["전체", D.slice().sort(newest), "공시가 없습니다."],
+      watch: ["관심기업", [...D.filter((r) => watch.has(r.code)), ...R].sort(newest),
+        watch.size ? "최근 30일 공시·90일 리포트 중 관심기업 소식이 없습니다." : "종목 화면에서 ★를 눌러 관심기업을 추가하면 공시·리포트가 여기에 모입니다."],
+    };
+    const box = $("#hNews");
+    const draw = () => {
+      const on = LISTS[LS.get("home:news", "major")] ? LS.get("home:news", "major") : "major";
+      const [, xs, none] = LISTS[on], d0 = xs[0]?.d;
+      box.innerHTML = `<h3>공시 소식 <span class="seg hseg">${Object.entries(LISTS).map(([k, v]) => `<button type="button" data-k="${k}" class="${k === on ? "on" : ""}">${v[0]}</button>`).join("")}</span></h3>
+        <div class="muted small hsub">${d0 ? `${esc(mmdd(d0))} ${fmt.n(xs.filter((x) => x.d === d0).length)}건${on === "major" ? " · 실적·주주가치·계약·자본구조·투자위험, 시가총액 큰 순" : ""}` : ""}<a href="#/insight/disclosure">모두 보기 →</a></div>
+        ${xs.length ? `<div class="hnews">${xs.slice(0, 100).map((x) =>
+          `<a href="${esc(x.u)}" target="_blank" rel="noopener"><span class="muted small">${esc(mmdd(x.d))}</span><span class="tag">${esc(x.k)}</span><b>${esc(x.name || "")}</b><span>${esc(x.t)}</span></a>`).join("")}</div>`
+          : `<div class="muted small">${none}</div>`}`;
+      box.querySelector(".hseg").onclick = (e) => { const b = e.target.closest("button"); if (b) { LS.set("home:news", b.dataset.k); draw(); } };
+    };
+    draw();
   }
 
   /** 관심기업 — 지표 표 + 매수/매도 희망가(이 브라우저에만 저장) */
