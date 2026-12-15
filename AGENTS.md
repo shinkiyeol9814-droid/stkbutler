@@ -351,5 +351,7 @@ python -m http.server 8000 --directory docs                                    #
 - 실행 기록: https://github.com/shinkiyeol9814-droid/stkler/actions — 단계마다 "단계: 건수"와 걸린 초가 찍힌다.
   `!! 단계 실패:`가 있으면 그 단계만 실패한 것(다음 단계는 돌았다).
 - `docs/status.json`: 마지막 새벽 배치 시각과 요약.
+- `python tools/check_night.py [--sheet] [--date YYYY-MM-DD]`: 새벽 배치 점검(읽기만, gh 로그인 필요). 단계 누락·실패·종목 수 부족·수출 호출 실패·낮 갱신·사이트를 보고 '판정'을 찍는다.
+  사용자 PC의 Claude 예약 작업 `stkler-batch-check`가 매일 아침 부른다. 단계를 더하면 `STEPS`도 고칠 것.
 - GCP 콘솔(프로젝트 `stkbutler`) → Google 인증 플랫폼: 게시 상태·사용자 수(100명 한도).
 - Pages 설정: Settings → Pages (main `/docs`).
