@@ -134,7 +134,7 @@ AI 코딩 에이전트(Claude Code 등)를 위한 프로젝트 가이드. 코드
 | flow | 종목별 투자자(외국인·기관·개인) 일별 순매수 최근 120거래일(네이버 `/api/stock/{코드}/trend`, 한 번에 60일·`bizdate`로 앞 페이지) → `flow_s` (code, updated, json) | 매일 통째로 다시(약 5,200회, 몇 분) |
 | dart_own | 연도별 임원 보수(hmvAuditAllSttus)·자기주식 취득/처분/소각(tesstkAcqsDspsSttus)·소액주주(mrhlSttus) → `own_y`. 종목별 이력 5% 대량보유(majorstock)·임원 소유보고(elestock)·자사주 결정(tsstkAqDecsn/DpDecsn/AqTrctrCnsDecsn, 3년)·공급계약(공시 원문, 최근 10건) → `own` (code, updated, parts, json) | 순서: 공시 탭에 새로 뜬 것(그 종목·그 묶음만) → 시총 상위 `OWN_TOP`(300)의 최신 해 own_y·이력 → 나머지의 최신 해·이력(parts가 4개 안 된 종목) → 지난 해(6년). 몫 `OWN_CALLS`(3,000) — 앞 단계가 DART_BUDGET을 다 써도 이만큼은 쓰고, `OWN_HARD`(18,500)는 넘지 않는다 |
 | disclosure | 상장사 공시(코스피 Y·코스닥 K) | 마지막 날짜 하루 전부터 다시 받아 합침. 30일 보관 |
-| biz | 사업정보(정기보고서 원문) → `biz` 탭 (code, updated, lvl, src, json) | 1단계(목록+최근 보고서 5건+최신·3년 전 사업보고서 — 분기·4분기 누적 계산용) 전 종목 → 2단계(최근 12건+6·9년 전). 해석이 바뀌면 `biz.VER`을 올린다(낮은 판은 다시 읽음 — 3: 부문 영업이익, 4: 사업의 개요 본문 `ov`, 2026-12-14). 이미 받은 종목은 공시 탭의 새 정기보고서만. `BIZ_MINUTES`(90)·`BIZ_WORKERS`(12)·`BIZ_CALLS`(8,000 — 2026-12-13 늘림, 하룻밤 약 1,050사) |
+| biz | 사업정보(정기보고서 원문) → `biz` 탭 (code, updated, lvl, src, json) | 1단계(목록+최근 보고서 5건+최신·3년 전 사업보고서 — 분기·4분기 누적 계산용) 전 종목 → 2단계(최근 12건+6·9년 전). 단 시총 상위 `BIZ_TOP2`(300)사는 1단계가 덜 끝나도 2단계를 먼저(2026-12-16 — 1단계만으로는 분기 추이가 4개뿐). 해석이 바뀌면 `biz.VER`을 올린다(낮은 판은 다시 읽음 — 3: 부문 영업이익, 4: 사업의 개요 본문 `ov`, 2026-12-14). 이미 받은 종목은 공시 탭의 새 정기보고서만. `BIZ_MINUTES`(90)·`BIZ_WORKERS`(12)·`BIZ_CALLS`(8,000 — 2026-12-13 늘림, 하룻밤 약 1,050사) |
 | research / news | 증권사 리포트 / 증시 주요 뉴스 | 합쳐서 90일 / 3일 보관 |
 | target (research 안) | 기업 리포트 상세(`/api/research/company/{id}`)의 의견·목표가·작성일 주가 → `target` | 새 리포트만. 처음엔 목록을 40쪽씩 거슬러 1년 전까지(`meta.target_page`/`target_back`). 1년 보관 |
 | sector | 네이버 업종 79개 + 소속 종목, 기간 수익률 | 매번 교체 |

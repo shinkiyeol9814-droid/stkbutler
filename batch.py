@@ -48,6 +48,7 @@ DART_Q_MINUTES = float(os.environ.get("DART_Q_MINUTES", "60"))
 DART_WORKERS = int(os.environ.get("DART_WORKERS", "8"))
 BIZ_MINUTES = float(os.environ.get("BIZ_MINUTES", "90"))     # 사업정보(원문) 백필에 쓰는 시간 상한
 BIZ_WORKERS = int(os.environ.get("BIZ_WORKERS", "12"))       # 원문은 한 건 수 초~30초 — 동시에 여러 종목
+BIZ_TOP2 = int(os.environ.get("BIZ_TOP2", "300"))           # 1단계가 덜 끝나도 2단계(최근 12건)를 먼저 받을 시총 상위 종목 수
 BIZ_CALLS = int(os.environ.get("BIZ_CALLS", "8000"))         # 하루 DART 몫 중 사업정보 몫 — 2026-12-13 4,000→8,000 (종목당 약 7.6회, 하룻밤 약 1,050사)
 T0 = time.time()
 
@@ -823,7 +824,10 @@ def step_biz(st, meta, codes):
         if rep and c in index and c in job_cc and str(r["rcept_no"]) not in index[c][0].split(","):
             new.setdefault(c, []).append({**rep, "rcept_no": str(r["rcept_no"])})
     fresh = [u["code"] for u in uni if u["code"] not in index]
-    deeper = [u["code"] for u in uni if u["code"] in index and index[u["code"]][1] < 2] if not fresh else []
+    # 2단계는 1단계가 끝난 뒤가 원칙이지만, 시총 상위 BIZ_TOP2사는 먼저 받는다 — 큰 종목의 분기 추이가
+    # 몇 주씩 4개 분기에 머물지 않게(2026-12-16, 삼성전기). universe는 시총 순이다.
+    top = {u["code"] for u in uni[:BIZ_TOP2]}
+    deeper = [u["code"] for u in uni if u["code"] in index and index[u["code"]][1] < 2 and (not fresh or u["code"] in top)]
     log(f"biz: 새 보고서 {sum(map(len, new.values()))}건({len(new)}사) · 1단계 남은 {len(fresh)}사 · 2단계 남은 {len(deeper)}사")
 
     def one(job):
@@ -856,7 +860,8 @@ def step_biz(st, meta, codes):
             except (TypeError, ValueError, KeyError):
                 pass
     jobs = ([(c, reps, prev.get(c), index[c][1]) for c, reps in new.items()]
-            + [(c, None, None, 1) for c in fresh] + [(c, None, prev.get(c), 2) for c in deeper])
+            + [(c, None, prev.get(c), 2) for c in deeper if c in top] + [(c, None, None, 1) for c in fresh]
+            + [(c, None, prev.get(c), 2) for c in deeper if c not in top])
     done, step = 0, BIZ_WORKERS * 2
     for i in range(0, len(jobs), step):
         if dart_stop() or time.time() - t0 > BIZ_MINUTES * 60 or dart.CALLS - c0 > BIZ_CALLS:
