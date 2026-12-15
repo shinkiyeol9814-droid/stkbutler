@@ -117,7 +117,7 @@ AI 코딩 에이전트(Claude Code 등)를 위한 프로젝트 가이드. 코드
 
 ## 배치 단계와 시각
 
-`batch.py --steps all` 순서: universe → snapshot → prices → flow → dart_q → dart_full → dart_emp → dart_holder → disclosure → dart_own
+`batch.py --steps all` 순서: universe → snapshot → prices → flow → dart_q → dart_full → dart_holder(최신 해) → dart_emp → dart_holder_old(지난 해) → disclosure → dart_own
 → research(+target) → news → sector → market → export → build. (biz는 dart_q 다음 — 자기 몫 `BIZ_CALLS`(8,000회)를 먼저 쓴다. 새 보고서는 전날 공시 탭에서 찾는다)
 
 | 단계 | 하는 일 | 증분 규칙 |
@@ -128,9 +128,9 @@ AI 코딩 에이전트(Claude Code 등)를 위한 프로젝트 가이드. 코드
 | dart_q | 분기 주요계정(100개사 한 번에) | 없는 (종목, 분기)만. 제출 기한 + 60일 지난 분기는 `meta.dart_q_done`에 넣고 건너뜀 |
 | dart_full | 사업보고서 전체 재무제표·배당·기업개요·주식수 | 앵커 연도(fy, fy−3, …)만 부른다 — 한 번에 3개년이 온다. 시총 큰 순 |
 | dart_emp | 직원·임원 현황(최근 네 해) | 없는 것만. 남은 DART 몫으로 |
-| dart_holder | 연도별 주식수(stockTotqySttus)·최대주주+특수관계인 지분율(hyslrSttus) → `shares_y`, 최신 해 주주 목록 → `holder`(종목마다 최신 해만) | (종목, 연도)당 2회. 최신 해를 전 종목에 먼저, 남은 몫으로 지난 해(`HOLDER_YEARS` 6). 없는 건 `meta.dart_holder_empty` |
+| dart_holder | 연도별 주식수(stockTotqySttus)·최대주주+특수관계인 지분율(hyslrSttus) → `shares_y`, 최신 해 주주 목록 → `holder`(종목마다 최신 해만) | (종목, 연도)당 2회. 최신 해는 dart_emp보다 먼저(2026-12-15 — 뒤에 두니 몫이 안 남아 0건이었다), 지난 해(`HOLDER_YEARS` 6)는 `dart_holder_old`로 dart_emp 뒤에. 없는 건 `meta.dart_holder_empty` |
 | flow | 종목별 투자자(외국인·기관·개인) 일별 순매수 최근 120거래일(네이버 `/api/stock/{코드}/trend`, 한 번에 60일·`bizdate`로 앞 페이지) → `flow_s` (code, updated, json) | 매일 통째로 다시(약 5,200회, 몇 분) |
-| dart_own | 연도별 임원 보수(hmvAuditAllSttus)·자기주식 취득/처분/소각(tesstkAcqsDspsSttus)·소액주주(mrhlSttus) → `own_y`. 종목별 이력 5% 대량보유(majorstock)·임원 소유보고(elestock)·자사주 결정(tsstkAqDecsn/DpDecsn/AqTrctrCnsDecsn, 3년)·공급계약(공시 원문, 최근 10건) → `own` (code, updated, parts, json) | 순서: 공시 탭에 새로 뜬 것(그 종목·그 묶음만) → 최신 해 own_y → 이력 백필(parts가 4개 안 된 종목) → 지난 해(6년). 몫 `OWN_CALLS`(3,000) — 앞 단계가 DART_BUDGET을 다 써도 이만큼은 쓰고, `OWN_HARD`(18,500)는 넘지 않는다 |
+| dart_own | 연도별 임원 보수(hmvAuditAllSttus)·자기주식 취득/처분/소각(tesstkAcqsDspsSttus)·소액주주(mrhlSttus) → `own_y`. 종목별 이력 5% 대량보유(majorstock)·임원 소유보고(elestock)·자사주 결정(tsstkAqDecsn/DpDecsn/AqTrctrCnsDecsn, 3년)·공급계약(공시 원문, 최근 10건) → `own` (code, updated, parts, json) | 순서: 공시 탭에 새로 뜬 것(그 종목·그 묶음만) → 시총 상위 `OWN_TOP`(300)의 최신 해 own_y·이력 → 나머지의 최신 해·이력(parts가 4개 안 된 종목) → 지난 해(6년). 몫 `OWN_CALLS`(3,000) — 앞 단계가 DART_BUDGET을 다 써도 이만큼은 쓰고, `OWN_HARD`(18,500)는 넘지 않는다 |
 | disclosure | 상장사 공시(코스피 Y·코스닥 K) | 마지막 날짜 하루 전부터 다시 받아 합침. 30일 보관 |
 | biz | 사업정보(정기보고서 원문) → `biz` 탭 (code, updated, lvl, src, json) | 1단계(목록+최근 보고서 5건+최신·3년 전 사업보고서 — 분기·4분기 누적 계산용) 전 종목 → 2단계(최근 12건+6·9년 전). 해석이 바뀌면 `biz.VER`을 올린다(낮은 판은 다시 읽음 — 3: 부문 영업이익, 4: 사업의 개요 본문 `ov`, 2026-12-14). 이미 받은 종목은 공시 탭의 새 정기보고서만. `BIZ_MINUTES`(90)·`BIZ_WORKERS`(12)·`BIZ_CALLS`(8,000 — 2026-12-13 늘림, 하룻밤 약 1,050사) |
 | research / news | 증권사 리포트 / 증시 주요 뉴스 | 합쳐서 90일 / 3일 보관 |

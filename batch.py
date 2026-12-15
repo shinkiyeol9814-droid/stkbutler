@@ -11,6 +11,7 @@
   prices    : 월봉 — 없는 종목은 2015년부터, 있는 종목은 지난달까지 빠진 달만 추가
   dart_q    : 분기 주요계정(100개사 단위) — 이미 있는 (종목, 분기)는 다시 받지 않는다
   dart_full : 사업보고서 전체 재무제표·배당·기업개요 — 하루 호출 한도 안에서 시총 큰 종목부터 백필
+  dart_holder: 주식수·최대주주 지분 — 최신 해는 dart_emp보다 먼저, 지난 해(dart_holder_old)는 뒤에
   dart_emp  : 직원·임원 현황(최근 네 해) — 남은 호출 몫으로
   disclosure, research, news, sector, market : 인사이트(공시·리포트·뉴스·업종·시장지표)
   export    : 관세청 품목별 수출(HS ↔ 관련 종목, stkler/trade_items.py) — 처음 2017년부터, 이후 최근 13개월
@@ -498,9 +499,9 @@ def step_dart_emp(st, meta, codes):
 HOLDER_YEARS = 6        # 주식수·최대주주 지분율 추이를 받을 해 수(최신 해부터 전 종목 → 한 해씩 뒤로)
 
 
-def step_dart_holder(st, meta, codes):
+def step_dart_holder(st, meta, codes, old=False):
     """연도별 발행·자기·유통주식수와 최대주주(+특수관계인) 지분율 → shares_y, 최신 해의 주주 목록 → holder.
-    종목·연도당 2회(stockTotqySttus·hyslrSttus). 최신 해를 전 종목에 먼저 받고, 남은 몫으로 지난 해."""
+    종목·연도당 2회(stockTotqySttus·hyslrSttus). 최신 해(dart_holder)는 dart_emp보다 먼저, 지난 해(dart_holder_old)는 그 뒤에."""
     if not has_dart():
         print("dart_holder: DART_API_KEY 없음 — 건너뜀")
         return
@@ -516,9 +517,10 @@ def step_dart_holder(st, meta, codes):
             hold[c][1].append(r)
     empty = set(meta.get("dart_holder_empty", []))
     fy = _latest_fy()
-    jobs = [(u, y) for y in range(fy, fy - HOLDER_YEARS, -1) for u in uni
+    years = range(fy - 1, fy - HOLDER_YEARS, -1) if old else [fy]
+    jobs = [(u, y) for y in years for u in uni
             if (u["code"], str(y)) not in have and f"{u['code']}:{y}" not in empty]
-    log(f"dart_holder: 받을 (종목, 연도) {len(jobs)}개")
+    log(f"dart_holder: {'지난 해' if old else '최신 해'} 받을 (종목, 연도) {len(jobs)}개")
     rows, n, mark, pos, dirty = [], 0, dart.CALLS, 0, False
 
     def flush():
@@ -570,6 +572,10 @@ def step_dart_holder(st, meta, codes):
     print(f"dart_holder: +{n}행 (DART 누적 {dart.CALLS}회)")
 
 
+def step_dart_holder_old(st, meta, codes):
+    step_dart_holder(st, meta, codes, old=True)
+
+
 # ---------------------------------------------------------------- 3-1. flow (종목별 투자자 순매수)
 FLOW_DAYS = 120
 
@@ -598,6 +604,7 @@ def step_flow(st, meta, codes):
 OWN_CALLS = int(os.environ.get("OWN_CALLS", "3000"))   # 이 단계 몫 — 앞 단계가 DART_BUDGET을 다 써도 이만큼은 쓴다
 OWN_HARD = int(os.environ.get("OWN_HARD", "18500"))    # 하루 20,000회 중 낮 인사이트 몫을 남긴 상한
 OWN_YEARS = 6
+OWN_TOP = 300                                          # 시총 상위 이만큼은 이력까지 먼저 받는다
 OWN_KEEP = {"mj": 60, "el": 200, "td": 40, "ct": 40}   # 묶음마다 최근 몇 건(셀 한도)
 _TRIG = {"mj": re.compile(r"대량보유상황보고"), "el": re.compile(r"임원.?주요주주특정증권등소유상황보고"),
          "td": re.compile(r"자기주식(취득|처분)(신탁계약체결)?결정|자기주식취득신탁계약")}
@@ -606,7 +613,7 @@ _TRIG = {"mj": re.compile(r"대량보유상황보고"), "el": re.compile(r"임�
 def step_dart_own(st, meta, codes):
     """연도별 임원 보수·자기주식 변동·소액주주 → own_y. 종목별 이력(5% 대량보유 mj, 임원·주요주주 소유보고 el,
     자사주 결정 td, 공급계약 ct) → own (code, updated, parts, json).
-    순서: 공시 탭에 새로 뜬 것(그 종목·그 묶음만) → 최신 해 own_y 전 종목 → 이력 백필 → 지난 해 own_y."""
+    순서: 공시 탭에 새로 뜬 것(그 종목·그 묶음만) → 시총 상위 OWN_TOP의 최신 해·이력 → 나머지의 최신 해·이력 → 지난 해 own_y."""
     if not has_dart():
         print("dart_own: DART_API_KEY 없음 — 건너뜀")
         return
@@ -649,9 +656,11 @@ def step_dart_own(st, meta, codes):
             cts.pop(c)
 
     jobs = [("x", c, sorted(trig.get(c, set())), cts.get(c, [])) for c in sorted(set(trig) | set(cts))]
-    jobs += [("y", u["code"], fy, None) for u in uni if (u["code"], str(fy)) not in have_y and f"{u['code']}:{fy}" not in empty_y]
-    jobs += [("x", u["code"], [k for k in ("mj", "el", "td", "ct") if k not in index.get(u["code"], set())], "back")
-             for u in uni if len(index.get(u["code"], set())) < 4]
+    uni.sort(key=lambda u: -float(u.get("mktcap") or 0))
+    for part in (uni[:OWN_TOP], uni[OWN_TOP:]):
+        jobs += [("y", u["code"], fy, None) for u in part if (u["code"], str(fy)) not in have_y and f"{u['code']}:{fy}" not in empty_y]
+        jobs += [("x", u["code"], [k for k in ("mj", "el", "td", "ct") if k not in index.get(u["code"], set())], "back")
+                 for u in part if len(index.get(u["code"], set())) < 4]
     jobs += [("y", u["code"], y, None) for y in range(fy - 1, fy - OWN_YEARS, -1) for u in uni
              if (u["code"], str(y)) not in have_y and f"{u['code']}:{y}" not in empty_y]
     log(f"dart_own: 새 공시 {len(set(trig) | set(cts))}사 · 할 일 {len(jobs)}개 · 상한 DART {limit:,}회")
@@ -1012,8 +1021,8 @@ def step_export(st, meta, codes):
 # ---------------------------------------------------------------- main
 STEPS = {
     "universe": step_universe, "snapshot": step_snapshot, "prices": step_prices, "flow": step_flow,
-    "dart_q": step_dart_q, "biz": step_biz, "dart_full": step_dart_full, "dart_emp": step_dart_emp,
-    "dart_holder": step_dart_holder,
+    "dart_q": step_dart_q, "biz": step_biz, "dart_full": step_dart_full,
+    "dart_holder": step_dart_holder, "dart_emp": step_dart_emp, "dart_holder_old": step_dart_holder_old,
     "disclosure": step_disclosure, "dart_own": step_dart_own, "research": step_research, "news": step_news,
     "sector": step_sector, "market": step_market, "export": step_export,
 }
