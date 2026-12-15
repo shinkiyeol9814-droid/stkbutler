@@ -282,6 +282,9 @@ GitHub 자체 `schedule`은 믿을 수 없다 — 2026-12-10 18:00 UTC(03:00 KST
   범위 크기·동시 요청 수·batchGet은 차이가 없었다. 그래서 `copyFirst()`가 IndexedDB `stkler`(7일, 로그아웃·권한 없음이면 지움)의 사본을 먼저 그리고
   뒤에서 조용히(`quiet`, 진행률에 안 올림) 받아 달라졌으면 `redraw()`한다. 보는 동안은 `keepWarm()`이 1분마다 한 칸을 읽는다(마지막 조작 뒤 30분까지).
   사본이 없는 첫 읽기는 여전히 10초 남짓 — 더 줄이려면 화면용 탭만 작은 시트로 나눠야 한다. company 등 JSON 꼴을 바꿀 땐 옛 사본이 잠깐 그려질 수 있음을 생각할 것.
+- **화면용 시트 나누기(2026-12-15, 준비됨 — 새 시트 연결 전):** 앱이 읽는 탭(`store.VIEW_TABS`)만 작은 시트로 옮긴다. 리포 변수 `VIEW_SHEET_ID`(배치)와
+  `docs/config.js`의 `VIEW_SHEET_ID`(앱)를 **같이** 바꾼다. 둘 다 비어 있으면 모두 원본 시트. 순서: split.yml `copy` → `probe`로 속도 확인 →
+  `copy-force`(그사이 바뀐 값) → 두 값 설정. 배치도 이 탭은 화면용 시트에서 읽고 쓴다(두 벌이 아니다). 연결 뒤 접근 공유·요청은 화면용 시트가 기준.
 - **차트는 `EC.init`으로 만든다**(app.js, 별도 화면은 `ctx.echarts`가 이것): `legend.top: 0`이면 범례를 차트 밖 HTML(`.lgd`)로 그려 겹치지 않게 하고,
   ResizeObserver로 폭 변화에 맞춘다. 좁은 화면 규칙은 style.css 맨 끝 블록(860px) — 새 격자는 `minmax(min(Npx, 100%), 1fr)`로.
 - **진행률·행 지도(v1.21):** `sheets()`는 본문을 조각마다 세며 읽어(`readCounted`) 위쪽 `#netbar`와 화면의 모든 `.loading`에 막대·%를 붙인다.

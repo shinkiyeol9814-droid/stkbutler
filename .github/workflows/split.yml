@@ -1,0 +1,43 @@
+name: Split view sheet
+
+# 화면용 시트 나누기(수동). copy = 화면용 탭 복사·대조(원본은 그대로), probe = 두 시트의 첫 응답 시간 재기
+on:
+  workflow_dispatch:
+    inputs:
+      view_id:
+        description: "화면용 시트 ID"
+        required: true
+      mode:
+        type: choice
+        options: [copy, copy-force, probe]
+        default: copy
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sheet-writer      # 배치가 쓰는 동안 복사하지 않게
+  cancel-in-progress: false
+
+jobs:
+  split:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - env:
+          GCP_SA_JSON: ${{ secrets.GCP_SA_JSON }}
+          SHEET_ID: ${{ secrets.SHEET_ID }}
+          VIEW_SHEET_ID: ${{ inputs.view_id }}
+          MODE: ${{ inputs.mode }}
+          PYTHONUNBUFFERED: "1"
+        run: |
+          case "$MODE" in
+            copy-force) python tools/split_sheet.py copy --force ;;
+            *) python tools/split_sheet.py "$MODE" ;;
+          esac

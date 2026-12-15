@@ -138,7 +138,7 @@
   }
 
   async function sheets(range, quiet = false) {
-    const url = `https://sheets.googleapis.com/v4/spreadsheets/${CFG.SHEET_ID}/values/${encodeURIComponent(range)}?valueRenderOption=UNFORMATTED_VALUE`;
+    const url = `https://sheets.googleapis.com/v4/spreadsheets/${CFG.VIEW_SHEET_ID || CFG.SHEET_ID}/values/${encodeURIComponent(range)}?valueRenderOption=UNFORMATTED_VALUE`;
     const t0 = performance.now();
     const job = quiet ? { done: true, got: 0, est: 1, t0, ms: 1 } : netStart(netKey(range));
     let r;
@@ -333,7 +333,7 @@
     // 권한 없음: 구글시트 기본 '액세스 요청' 화면으로 보낸다(관리자에게 승인 메일이 간다).
     // authuser가 없으면 브라우저의 기본 구글 계정으로 열린다 — 그 계정이 시트 소유자면 요청 화면 대신 시트가 그냥 열린다.
     $("#login-req").hidden = !noAccess;
-    $("#req-link").href = `https://docs.google.com/spreadsheets/d/${CFG.SHEET_ID}/edit${email ? "?authuser=" + encodeURIComponent(email) : ""}`;
+    $("#req-link").href = `https://docs.google.com/spreadsheets/d/${CFG.VIEW_SHEET_ID || CFG.SHEET_ID}/edit${email ? "?authuser=" + encodeURIComponent(email) : ""}`;
     $("#switch-btn").onclick = () => { const tc = ensureTokenClient(); if (tc) tc.requestAccessToken({ prompt: "select_account" }); };
     if (!CFG.GOOGLE_CLIENT_ID || !CFG.SHEET_ID) { e.hidden = false; e.textContent = "config.js에 GOOGLE_CLIENT_ID와 SHEET_ID를 넣어 주세요."; return; }
     const box = $("#gsi-btn");

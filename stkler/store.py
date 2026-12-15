@@ -62,6 +62,12 @@ SCHEMA = {
 }
 
 
+# 앱(docs/app.js)이 읽는 탭 — VIEW_SHEET_ID가 있으면 이 탭만 '화면용 시트'에 둔다(원본 시트는 커서 여는 데 10초 넘게 걸린다).
+# 배치도 이 탭은 화면용 시트에서 읽고 쓴다(두 벌 쓰지 않는다). 앱이 새 탭을 읽게 되면 여기에도 넣을 것.
+VIEW_TABS = ("universe", "company", "screen", "own", "flow_s", "biz", "market", "sector", "industry", "econ",
+             "disclosure", "research", "news", "signal")
+
+
 def _cell(v):
     if v is None:
         return ""
@@ -131,12 +137,24 @@ class SheetStore:
         self.gc = gspread.service_account_from_dict(info)
         self.sh = self.gc.open_by_key(_env("SHEET_ID"))
         self._ws = {w.title: w for w in self.sh.worksheets()}
+        self.view = None
+        if _env("VIEW_SHEET_ID"):
+            self.view = self.gc.open_by_key(_env("VIEW_SHEET_ID"))
+            got = {w.title: w for w in self.view.worksheets()}
+            # 옮기지 않은 탭이 있는데 그냥 돌면 빈 탭을 새로 만들어 받은 것을 처음부터 다시 받게 된다 → 멈춘다
+            miss = [t for t in VIEW_TABS if t in self._ws and t not in got]
+            if miss:
+                raise RuntimeError(f"화면용 시트에 없는 탭: {', '.join(miss)} — split.yml(copy)을 먼저 돌리세요")
+            for t in VIEW_TABS:
+                self._ws.pop(t, None)
+                if t in got:
+                    self._ws[t] = got[t]
         self._hdr_ok = set()
 
     def ws(self, tab):
         if tab not in self._ws:
             hdr = SCHEMA[tab]
-            w = self.sh.add_worksheet(title=tab, rows=2, cols=len(hdr))
+            w = (self.view if self.view and tab in VIEW_TABS else self.sh).add_worksheet(title=tab, rows=2, cols=len(hdr))
             w.update([hdr], "A1")
             self._ws[tab] = w
             self._hdr_ok.add(tab)
