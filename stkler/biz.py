@@ -187,14 +187,80 @@ def _pct(x):
         return None
 
 
-def utilization(txt):
+_PERIOD_HDR = re.compile(r"제\d+기|(19|20)\d{2}년|당(분|반)?기|전(분|반)?기")
+_LABEL_HDR = re.compile(r"부문|구분|제품|품목|사업$")
+_SKIP_HDR = re.compile(r"회사|사업장|공장|소재지|비고")
+_UNIT_PCT = re.compile(r"단위\s*[:：]\s*%")
+
+
+def _util_by_period(g, fy):
+    """머리에 '가동률' 글자가 없고 기간 열마다 %가 적힌 표 → ([[부문, %]], 합계) | None.
+    HS효성첨단소재: 사업부문 | 지배회사 및 주요종속회사 | 주요 제품 | 사업장 | 제9기3분기(2026년 1~9월) | 제8기 | 제7기 | 비고
+    → 이번 보고서 기간 열(보고서 연도가 적힌 열, 없으면 첫 기간 열)만 읽는다. 표가 '가동률' 표인지는 부르는 쪽이 앞글로 판단한다."""
+    for h, row in enumerate(g[:4]):
+        per = [c for c, v in enumerate(row) if _PERIOD_HDR.search(v.replace(" ", ""))]
+        if per:
+            break
+    else:
+        return None
+    col = next((c for c in per if fy and str(fy) in row[c].replace(" ", "")), per[0])
+    if (col + 1 < len(row) and row[col + 1] == row[col]) or (col > 0 and row[col - 1] == row[col]):
+        return None                                # 기간 칸이 병합돼 아래 줄에 세부 열(매출액·비중 등)이 있다 — 가동률 열을 알 수 없다
+    lab = [c for c in range(col) if _LABEL_HDR.search(row[c].replace(" ", "")) and not _SKIP_HDR.search(row[c])] or [0]
+    got, total = [], None
+    for r in g[h + 1:]:
+        if col >= len(r):
+            continue
+        v = _pct(r[col])
+        if v is None or not 0 < v <= 300:
+            continue
+        parts = [(r[c] or "").strip() for c in lab if c < len(r)]
+        if parts and _TOTAL_KW.match(parts[0].replace(" ", "")):
+            total = v if total is None else total
+            continue
+        got.append((parts, v))
+    if not got and total is None:
+        return None
+    k = 1                                          # 첫 라벨 칸(부문)으로 구분되면 그것만, 겹치면 다음 칸(제품)을 붙인다
+    while k < len(lab) and len({tuple(p[:k]) for p, _ in got}) < len(got):
+        k += 1
+    rows = []
+    for parts, v in got:
+        ps = []
+        for p in parts[:k]:
+            if p and (not ps or ps[-1] != p):
+                ps.append(p)
+        rows.append([" · ".join(ps)[:40] or "-", v])
+    return rows, total
+
+
+def utilization(txt, fy=None):
     """{rows:[[부문, %]], total} | None"""
     rows, total = [], None
+    prev_end = 0                                   # 앞 표(2줄 이상)가 끝난 곳 — 그 뒤 글이 이 표의 제목·단위다
     for tm in _TABLE.finditer(txt):
         block = tm.group(0)
-        if not _UTIL_KW.search(_txt(block)[:3000]):
-            continue
         g = grid(block)
+        lead = txt[max(prev_end, tm.start() - 1500):tm.start()]
+        if sum(1 for r in g if any(c.strip() for c in r)) >= 2:
+            prev_end = tm.end()
+        if not _UTIL_KW.search(_txt(block)[:3000]):
+            # 기간별 % 표: 바로 앞 글에 '가동률'이 있거나, 단위가 %이고 조금 더 앞 글(표 제외)에 '가동률'이 있을 때만
+            lead_txt = _txt(lead).replace(" ", "")
+            near = _UTIL_KW.search(lead_txt)
+            if not near and _UNIT_PCT.search(_txt(lead)):
+                near = _UTIL_KW.search(_txt(_TABLE.sub(" ", txt[max(0, tm.start() - 4000):tm.start()])).replace(" ", ""))
+            if not near or len(g) < 2:
+                continue
+            got = _util_by_period(g, fy)
+            if not got:
+                continue
+            for label, v in got[0]:
+                if not any(x[0] == label for x in rows):
+                    rows.append([label, v])
+            if got[1] is not None and total is None:
+                total = got[1]
+            continue
         if len(g) < 2:
             continue
         hdr = col = None
@@ -679,7 +745,7 @@ def parse_name(nm):
     return {"period": f"{m.group(2)}.{m.group(3)}", "annual": m.group(1) == "사업", "nm": re.sub(r"\s+", " ", nm).strip()}
 
 
-VER = 4      # 해석이 바뀌면 올린다(3: 부문 영업이익, 4: 사업의 개요 본문 2026-12-14) — 낮은 판의 종목은 2단계에서 원문을 다시 읽는다
+VER = 5      # 해석이 바뀌면 올린다(3: 부문 영업이익, 4: 사업의 개요 본문 2026-12-14, 5: 기간별 % 가동률 표 2026-12-15) — 낮은 판의 종목은 2단계에서 원문을 다시 읽는다
 
 
 def parse_report(rep, with_tables):
@@ -688,7 +754,7 @@ def parse_report(rep, with_tables):
     if not txt:
         return None
     fy = int(rep["period"][:4])
-    out = {"bl": backlog(txt), "ut": utilization(txt), "seg": segments(txt, fy), "rd": rnd(txt, fy), "reg": regions(txt),
+    out = {"bl": backlog(txt), "ut": utilization(txt, fy), "seg": segments(txt, fy), "rd": rnd(txt, fy), "reg": regions(txt),
            "op": seg_profit(txt)}
     if with_tables:
         out["T"] = tables(txt)

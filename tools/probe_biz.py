@@ -83,6 +83,9 @@ def one(code, cm):
                         print(f"  SEG {code} | " + " | ".join(c[:18] for c in r[:9]))
                 if len(shown) >= 4:
                     break
+        ut = obj.get("ut") or {}
+        if ut:
+            print(f"{code}: 가동률 최근 {max(ut)} {ut[max(ut)]}")
         seg = obj.get("seg") or {}
         sq = obj.get("sq") or {}
         print(f"{code}: 보고서 {len(reps)}건 · 부문 {[n for n, _ in (seg[max(seg)] if seg else [])][:5]} 누적 {sorted(sq)}"
