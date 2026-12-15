@@ -7,6 +7,7 @@ drop  탭     : SCHEMA에 없고 내용이 빈 탭만 지운다
 check        : 데이터 점검 화면(docs/datacheck.js)과 같은 범위를 읽어 탭별로 들어온 종목 수만 찍는다(공개 로그라 종목·값은 안 찍음)
 probe 초,초  : 그만큼 쉰 뒤 첫 응답까지 걸린 시간(읽기만). 누가 앱을 열어 두면 시트가 깨어 있어 짧게 나온다.
 """
+import json
 import re
 import sys
 import time
@@ -97,6 +98,12 @@ def do_check(st):
             for r in full:
                 lv[str(r[2])] = lv.get(str(r[2]), 0) + 1
             print(f"    단계별 종목 {lv} · 종목당 읽은 보고서 중앙값 {ns[len(ns) // 2]}, 최대 {ns[-1]} · 12건 이상 {sum(n >= 12 for n in ns):,}종목")
+            prog = {}
+            for r in st.read_where("biz", [z(x[0]) for x in full if str(x[2]) == "2"][:300]):
+                P = {str(p) for p, v in (json.loads(r["json"]).get("sq") or {}).items() if v}      # '2026.09' 누적
+                n = sum(p[5:] == "03" or f"{p[:5]}{int(p[5:]) - 3:02d}" in P for p in P)            # 화면에 나오는 분기(12월 결산 기준)
+                prog[n] = prog.get(n, 0) + 1
+            print(f"    2단계 종목의 부문 매출이 나오는 분기 수 → 종목 수: {dict(sorted(prog.items()))}")
         if tab == "meta":
             print("   ", {str(r[0]): str(r[1])[:24] for r in rows if str(r[0]).endswith(("_empty", "last_run"))})
     qs = {}                          # 분기 재무: 종목마다 최근 12분기 중 몇 개가 있나

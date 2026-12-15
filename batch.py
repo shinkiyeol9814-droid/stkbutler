@@ -807,7 +807,7 @@ def step_biz(st, meta, codes):
     """사업정보 — 정기보고서 원문의 부문별 매출·수주잔고·가동률·관련 표 (stkler/biz.py).
     원문 한 건이 DART에서 30초 안팎 걸린다(2026-12-12 실측) → 두 단계로 나눠 시총 큰 순으로 채운다.
       1단계: 보고서 목록 + 최신 보고서 + 최신·3년 전 사업보고서 (부문 매출 6년, 원문 표, 수주잔고·가동률 1~2점)
-      2단계: 1단계가 전 종목에 끝난 뒤 최근 8건 + 6·9년 전 사업보고서 (분기 추이, 부문 매출 12년)
+      2단계: 최근 13건(= 12개 분기) + 3·6·9년 전 사업보고서 (분기 추이, 부문 매출 12년)
     이미 받은 종목의 새 정기보고서는 공시 탭에서 찾아 그것만 받는다(목록 호출 없음)."""
     if not has_dart():
         print("biz: DART_API_KEY 없음 — 건너뜀")
@@ -835,7 +835,7 @@ def step_biz(st, meta, codes):
         obj = prev or {"v": 1, "code": code}
         if reps is None:                                   # 단계 수집: 목록부터
             allr = biz.report_list(job_cc[code])
-            reps = biz.want_reports(allr, recent=5, anchors=1) if lvl == 1 else biz.want_reports(allr, recent=12, anchors=3)
+            reps = biz.want_reports(allr, recent=5, anchors=1) if lvl == 1 else biz.want_reports(allr, recent=13, anchors=3)   # 누적끼리 빼서 분기를 내므로 12개 분기엔 13건
             reps = [r for r in reps if r["rcept_no"] not in (obj.get("src") or {}) or obj.get("ver", 0) < biz.VER]
         if obj.get("ver", 0) < biz.VER and obj.get("src"):     # 해석이 바뀐 뒤 처음 — 원문을 다시 읽는다
             obj = {"v": 1, "code": code}
