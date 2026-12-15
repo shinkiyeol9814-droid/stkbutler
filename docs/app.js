@@ -256,6 +256,7 @@
       const url = action === "universe" ? "local/universe.json" : action === "company" ? `local/${params.code}.json`
         : action === "biz" ? `local/biz_${params.code}.json`
         : action === "rowjson" ? `local/${params.tab === "flow_s" ? "flow" : params.tab}_${params.code}.json`
+        : action === "cols" ? `local/cols_${params.range.split("!")[0]}.json`
         : ["screen", "insight"].includes(action) ? `local/${action}${params.tab ? "_" + params.tab : ""}.json` : null;
       if (!url) return action === "me" ? { email: "local@dev", name: "로컬" } : {};
       const tab = action === "rowjson" ? params.tab : action === "insight" ? params.tab : action;
@@ -298,6 +299,7 @@
       put(out);
       return out;
     }
+    if (action === "cols") return sheets(params.range);      // 데이터 점검 화면 — 열 몇 개를 사본 없이 그대로
     if (action === "biz") return api("rowjson", { tab: "biz", col: "E", code: params.code });   // 사업정보 (code, updated, lvl, src, json)
     if (action === "rowjson") return copyFirst(`${params.tab}:${params.code}`, (quiet) => rowCell(params.tab, params.col, params.code, quiet), (v) => {
       if (params.tab === "biz") (state.bizCache ||= new Map()).set(params.code, v);

@@ -38,4 +38,13 @@ for tab, pre in (("flow_s", "flow"), ("own", "own"), ("biz", "biz")):   # 종목
     if f.exists():
         for r in csv.DictReader(f.open(encoding="utf-8")):
             (dst / f"{pre}_{r['code']}.json").write_text(r["json"], encoding="utf-8")
+# 데이터 점검 화면: 긴 json 열만 뺀 [[머리], [값...], ...]
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from stkler.store import PACKED, SCHEMA  # noqa: E402
+for tab in ("universe", "snapshot", "naver_fin", "price_m", "flow_s", "company", "screen", "dart_q", "dart_y", "dividend", "biz", "employee",
+            "shares_y", "own_y", "own", "disclosure", "research", "news", "market", "meta"):
+    f = src / f"{tab}.csv"
+    rows = [[("" if k == "json" else v) for k, v in r.items()] for r in csv.DictReader(f.open(encoding="utf-8"))] if f.exists() else []
+    name = f"{tab}_c" if tab in PACKED else tab
+    json.dump([SCHEMA[tab], *rows], (dst / f"cols_{name}.json").open("w", encoding="utf-8"), ensure_ascii=False)
 print(f"docs/local: universe {len(uni)}, company {n}")

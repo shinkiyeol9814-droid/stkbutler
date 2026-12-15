@@ -88,7 +88,8 @@ AI 코딩 에이전트(Claude Code 등)를 위한 프로젝트 가이드. 코드
 | `docs/insight.js` | 인사이트 화면 — `window.STK_PAGES.insight` |
 | `docs/compare.js` · `docs/portfolio.js` | 기업비교(`#/compare/{코드,…}`, 최대 5개 — localStorage `stk:cmp`) · 포트폴리오(`#/portfolio`, 보유 수량·평단 — localStorage `stk:pf`, 시세는 screen 탭) |
 | `tools/probe_own.py` | 주주·자사주·공급계약 수집 시험(`probe.yml` 입력 `mode=own`/`own-raw`, `dump`=계정 이름 정규식) |
-| `docs/featuremap.js` | ETC > 기능맵(`#/featuremap`, 임시) — 비교 서비스 이름은 'B사'로만 적는다(공개 리포). 기능을 더하면 `ROWS`의 상태도 고칠 것 |
+| `docs/featuremap.js` | ETC > 기능맵(`#/featuremap`, 임시) — 비교 서비스 이름은 'B사'로만 적는다(공개 리포). 기능을 더하면 `ROWS`의 상태도 고칠 것. 메모는 localStorage `stk:fmap:memo`, 사용자가 '메모 복사' 글을 붙여 넣으면 그 요청대로 구현 |
+| `docs/datacheck.js` | ETC > 데이터 점검(`#/datacheck`) — 탭마다 코드·날짜 열만 읽어(`api("cols")`, 사본 없음) 코스피·코스닥별로 들어온 종목 수·빠진 종목을 센다. 탭·열 순서를 바꾸면 `SETS`의 범위도 고칠 것. 대조는 `sheet.yml` mode=check(집계 수만 찍는다) |
 | `docs/valuation.js` | 종목 화면 '가치평가' 탭(`#/{코드}/sim`) — `window.STK_VAL`. Stkapp 가치평가 시뮬레이터를 옮긴 것 |
 | `docs/changelog.json` | 앱의 '버전 이력'(사이드바 위 버전 단추). **아래 '버전 이력 규칙' 참고** |
 | `docs/config.js` | OAuth 클라이언트 ID·시트 ID(공개 값). `?local` 로컬 모드, `?surge=local` |
@@ -298,7 +299,7 @@ GitHub 자체 `schedule`은 믿을 수 없다 — 2026-12-10 18:00 UTC(03:00 KST
 - **수급·급증:** kosdaq-surge 페이지를 iframe으로 띄운다 — `…/kosdaq-surge/?embed=1&theme=dark|light#{flow|inst}`.
   kosdaq-surge 쪽이 `embed`면 머리글·화면 탭을 숨기고 `theme`로 테마를 맞춘다. 데이터는 그 리포 JSON 그대로 두고
   시트로 옮기지 않는다(공개 시세 데이터이고 하루 4번 갱신이라 시트보다 낫다). 같은 github.io 출처라 CORS 문제 없음.
-- 메모 기능은 사용자 요청으로 뺐다(2026-12-10). 다시 넣지 말 것.
+- 종목 메모 기능은 사용자 요청으로 뺐다(2026-12-10). 다시 넣지 말 것. 기능맵의 메모(2026-12-15 사용자 요청)는 별개다 — 구현 요청을 적는 곳.
 - 늦게 오는 데이터(own·flow_s)를 쓰는 카드는 `later(g, promise, draw)`로 자리를 먼저 만든다(격자 순서 유지). 별도 화면 ctx에는 `card·pieCard·section·yearly·monthlyValuation·universe()`도 들어 있다.
 - **홈·관심기업·종목 소식(v1.17)** 은 새 데이터 없이 인사이트 탭(market·sector·disclosure·research·signal)과 screen을 다시 쓴다.
   관심기업 매수/매도 희망가는 localStorage `stk:wish`. 카드의 '복사' 단추는 `el._tsv()`(차트 카드) 또는 카드 안 표를 탭 구분 텍스트로 복사한다 —

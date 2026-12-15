@@ -4,8 +4,10 @@ list         : 탭별 칸 수. SCHEMA에 없는 탭은 '안 씀'으로 표시
 pack  탭,탭  : 임시 탭에 묶어 쓰고 → 다시 읽어 옛 탭과 값 하나하나 대조 → 같을 때만 이름을 바꾸고 옛 탭을 지운다.
                지운 탭은 구글시트의 '버전 기록'에서 되살릴 수 있다.
 drop  탭     : SCHEMA에 없고 내용이 빈 탭만 지운다
+check        : 데이터 점검 화면(docs/datacheck.js)과 같은 범위를 읽어 탭별로 들어온 종목 수만 찍는다(공개 로그라 종목·값은 안 찍음)
 probe 초,초  : 그만큼 쉰 뒤 첫 응답까지 걸린 시간(읽기만). 누가 앱을 열어 두면 시트가 깨어 있어 짧게 나온다.
 """
+import re
 import sys
 import time
 from pathlib import Path
@@ -71,6 +73,41 @@ def do_pack(st, tab):
           f"가장 긴 칸 {max(len(d[1]) for d in data):,}자 · 옛 탭 삭제", flush=True)
 
 
+def do_check(st):
+    js = (Path(__file__).resolve().parent.parent / "docs" / "datacheck.js").read_text(encoding="utf-8")
+    uni = {}
+    for tab, cols in re.findall(r'range: "(\w+)!([A-Z]+:[A-Z]+)"', js) + [("market", "A:H"), ("meta", "A:B")]:
+        rows = st._ws[tab].get(cols, value_render_option=RAW)
+        time.sleep(PAUSE)
+        hdr, rows = rows[0], [r for r in rows[1:] if r and r[0] not in ("", None)]
+        z = lambda v: str(v).zfill(6)
+        if tab == "universe":
+            uni = {z(r[0]): (r[2], len(r) > 6 and bool(r[6])) for r in rows}
+            for m in ("KOSPI", "KOSDAQ"):
+                print(f"  {m}: {sum(v[0] == m for v in uni.values()):,}종목 · DART 고유번호 {sum(v == (m, True) for v in uni.values()):,}")
+        codes = {z(r[0]) for r in rows}
+        n = {m: sum(v[0] == m and c in codes for c, v in uni.items()) for m in ("KOSPI", "KOSDAQ")}
+        nd = {m: sum(v == (m, True) and c in codes for c, v in uni.items()) for m in n}
+        i = next((hdr.index(k) for k in ("updated", "date", "dt") if k in hdr), None)
+        last = max((str(r[i]) for r in rows if len(r) > i), default="") if i is not None else ""
+        print(f"  {tab:12}{cols:6}{len(rows):>8,}줄 · 전체 {n} · DART 대상 {nd} · 마지막 {last!r} · 머리 {hdr}", flush=True)
+        if tab == "biz":          # 수집 단계와 읽은 보고서 수(src = 접수번호 쉼표 목록)
+            full = [r for r in st._ws[tab].get("A:D", value_render_option=RAW)[1:] if r and r[0] not in ("", None)]
+            lv, ns = {}, sorted(len([x for x in str(r[3] if len(r) > 3 else "").split(",") if x]) for r in full)
+            for r in full:
+                lv[str(r[2])] = lv.get(str(r[2]), 0) + 1
+            print(f"    단계별 종목 {lv} · 종목당 읽은 보고서 중앙값 {ns[len(ns) // 2]}, 최대 {ns[-1]} · 12건 이상 {sum(n >= 12 for n in ns):,}종목")
+        if tab == "meta":
+            print("   ", {str(r[0]): str(r[1])[:24] for r in rows if str(r[0]).endswith(("_empty", "last_run"))})
+    qs = {}                          # 분기 재무: 종목마다 최근 12분기 중 몇 개가 있나
+    for r in st.read("dart_q"):
+        if str(r.get("revenue") or r.get("op") or r.get("assets") or ""):
+            qs.setdefault(z(r["code"]), set()).add((int(float(r["year"])), int(float(r["q"]))))
+    last12 = sorted({q for v in qs.values() for q in v})[-12:]
+    n = sorted(len(v & set(last12)) for v in qs.values())
+    print(f"  분기 재무 최근 12분기 {last12[0]}~{last12[-1]}: 12개 모두 {sum(x == 12 for x in n):,}종목 · 8개 이상 {sum(x >= 8 for x in n):,} · 전체 {len(n):,}")
+
+
 def main():
     mode, arg = sys.argv[1], (sys.argv[2] if len(sys.argv) > 2 else "")
     st = SheetStore()
@@ -84,6 +121,9 @@ def main():
                 w.get(f"A{i}:C{i}", value_render_option=RAW)
                 res.append(f"{time.time() - t:.2f}s")
             print(f"{gap}초 쉰 뒤 첫 읽기 {res[0]} · 바로 다음 {res[1]}", flush=True)
+        return
+    if mode == "check":
+        do_check(st)
         return
     if mode == "pack":
         for t in arg.split(","):

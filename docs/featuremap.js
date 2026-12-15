@@ -1,4 +1,6 @@
 /* 기능맵(ETC, 임시) — 비슷한 기업분석 서비스(B사)의 공개 기능 목록과 Stkler를 항목별로 비교한다.
+   메모(v1.28)는 localStorage stk:fmap:memo에만 둔다 — '메모 복사' 글을 사용자가 Claude에게 붙여 넣으면 그걸 보고 구현한다.
+   메모 키는 '대분류|중분류|항목'이라 이 세 값을 바꾸면 그 항목의 메모가 떨어진다.
    손으로 관리하는 표: 기능을 더하면 ROWS의 상태·위치를 같이 고칠 것. 지우려면 이 파일과 index.html의 스크립트·ETC 메뉴를 뺀다. */
 (() => {
   const AS_OF = "2026-12-15";
@@ -163,7 +165,25 @@
     const groups = [...new Set(ROWS.map((r) => r[0]))];
     const cnt = (xs, s) => xs.filter((r) => r[3] === s).length;
     const cmp = ROWS.filter((r) => r[3] !== "전용" && r[3] !== "제외");
-    const st = { f: LS.get("fmap:f", "전체"), q: "" };
+    const st = { f: LS.get("fmap:f", "전체"), q: "", open: new Set() };
+    const memo = LS.get("fmap:memo", {});                    // {행 키: 글, "new": 목록에 없는 요청}
+    const key = (r) => r.slice(0, 3).join("|");
+    const noted = () => ROWS.filter((r) => memo[key(r)]?.trim());
+    const save = (k, v) => { if (v.trim()) memo[k] = v; else delete memo[k]; LS.set("fmap:memo", memo); count(); };
+    const memoText = () => {
+      const one = (s) => s.trim().replace(/\n/g, "\n  ");
+      const L = noted().map((r, i) => `${i + 1}. [${r.slice(0, 3).filter(Boolean).join(" > ")}] (지금: ${r[3]})\n  ${one(memo[key(r)])}`);
+      if (memo.new?.trim()) L.push(`목록에 없는 요청\n  ${one(memo.new)}`);
+      return L.length ? `Stkler 기능맵 메모 (${L.length}건) — 아래 내용을 보고 구현해 줘\n\n${L.join("\n\n")}` : "";
+    };
+    const fit = (t) => { t.style.height = "auto"; t.style.height = `${t.scrollHeight + 2}px`; };
+    const count = () => {
+      const n = noted().length, all = n + (memo.new?.trim() ? 1 : 0);
+      view.querySelector('[data-f="메모"]').textContent = `메모 ${n}`;
+      const b = view.querySelector("#fm-copy");
+      b.disabled = !all;
+      b.textContent = all ? `메모 ${all}건 복사` : "메모 복사";
+    };
     const bar = (g) => {
       const xs = cmp.filter((r) => r[0] === g), n = xs.length;
       if (!n) return "";
@@ -176,13 +196,18 @@
         <div class="fm-sum">${["구현", "부분", "미구현"].map((s) => `<span class="fm-st ${ST[s][1]}">${ST[s][0]} ${s} <b>${cnt(cmp, s)}</b></span>`).join("")}
           <span class="muted">비교 항목 ${cmp.length}개 · 제외 ${cnt(ROWS, "제외")}개 · Stkler 전용 ${cnt(ROWS, "전용")}개</span></div>
         ${groups.map(bar).join("")}</section>
-      <div class="ins-ctrl"><div class="chips2">${["전체", ...Object.keys(ST)].map((s) => `<button type="button" data-f="${s}">${s} ${s === "전체" ? ROWS.length : cnt(ROWS, s)}</button>`).join("")}</div>
+      <section class="card"><h3>메모 · 구현 요청</h3>
+        <p class="muted small">항목마다 '메모'를 눌러 적고, 다 적으면 복사해서 Claude 대화창에 붙여 넣으세요. 메모는 이 브라우저에만 저장되고 다른 기기에는 보이지 않습니다.</p>
+        <textarea class="fm-memo" data-k="new" rows="2" aria-label="목록에 없는 요청" placeholder="아래 목록에 없는 기능 요청은 여기에"></textarea>
+        <button type="button" class="fm-btn main" id="fm-copy"></button>
+        <textarea class="fm-memo" id="fm-out" aria-label="복사할 메모" readonly hidden></textarea></section>
+      <div class="ins-ctrl"><div class="chips2">${["전체", ...Object.keys(ST)].map((s) => `<button type="button" data-f="${s}">${s} ${s === "전체" ? ROWS.length : cnt(ROWS, s)}</button>`).join("")}<button type="button" data-f="메모"></button></div>
         <input class="psearch inline" type="search" placeholder="기능 이름·위치 찾기"></div>
       <div id="fm-list"></div></div>`;
     const draw = () => {
       view.querySelectorAll("[data-f]").forEach((b) => b.classList.toggle("on", b.dataset.f === st.f));
       const q = st.q.toLowerCase();
-      const xs = ROWS.filter((r) => (st.f === "전체" || r[3] === st.f) && (!q || r.join(" ").toLowerCase().includes(q)));
+      const xs = ROWS.filter((r) => (st.f === "전체" || (st.f === "메모" ? memo[key(r)]?.trim() : r[3] === st.f)) && (!q || `${r.join(" ")} ${memo[key(r)] || ""}`.toLowerCase().includes(q)));
       view.querySelector("#fm-list").innerHTML = groups.map((g) => {
         const gs = xs.filter((r) => r[0] === g);
         if (!gs.length) return "";
@@ -191,14 +216,35 @@
           <table class="fm-t"><thead><tr><th>기능</th><th>B사</th><th>Stkler</th><th>위치 · 메모</th></tr></thead><tbody>${gs.map((r) => {
             const head = r[1] && r[1] !== sub ? `<tr class="fm-sub"><td colspan="4">${esc(r[1])}</td></tr>` : "";
             sub = r[1];
+            const k = key(r), on = memo[k] || st.open.has(k);
             return `${head}<tr><td>${esc(r[2])}</td><td class="c">${r[3] === "전용" ? `<span class="muted">–</span>` : "●"}</td>
               <td class="c"><span class="fm-st ${ST[r[3]][1]}">${ST[r[3]][0]} ${r[3]}</span></td>
-              <td>${esc(r[4])}${r[5] ? `<div class="muted small">${esc(r[5])}</div>` : ""}${r[6] ? `<div class="muted small">우선순위 ${esc(r[6])}</div>` : ""}</td></tr>`;
+              <td>${esc(r[4])}${r[5] ? `<div class="muted small">${esc(r[5])}</div>` : ""}${r[6] ? `<div class="muted small">우선순위 ${esc(r[6])}</div>` : ""}
+                ${on ? "" : `<button type="button" class="fm-btn" data-add="${esc(k)}" aria-label="${esc(r[2])} 메모">메모</button>`}</td></tr>
+              ${on ? `<tr class="fm-mrow"><td colspan="4"><textarea class="fm-memo" data-k="${esc(k)}" rows="1" aria-label="${esc(r[2])} 메모" placeholder="원하는 점을 적어 주세요">${esc(memo[k] || "")}</textarea></td></tr>` : ""}`;
           }).join("")}</tbody></table></section>`;
-      }).join("") || `<div class="empty">맞는 기능이 없습니다.</div>`;
+      }).join("") || `<div class="empty">${st.f === "메모" && !q ? "아직 적은 메모가 없습니다." : "맞는 기능이 없습니다."}</div>`;
+      view.querySelectorAll("#fm-list .fm-memo").forEach(fit);
     };
     view.querySelector(".chips2").onclick = (e) => { const b = e.target.closest("button"); if (b) { st.f = b.dataset.f; LS.set("fmap:f", st.f); draw(); } };
     view.querySelector(".psearch").oninput = (e) => { st.q = e.target.value.trim(); draw(); };
+    view.querySelector(".fmap").addEventListener("input", (e) => { const t = e.target; if (t.dataset.k) { st.open.add(t.dataset.k); save(t.dataset.k, t.value); fit(t); } });
+    view.querySelector("#fm-list").onclick = (e) => {
+      const b = e.target.closest("[data-add]");
+      if (!b) return;
+      st.open.add(b.dataset.add);
+      draw();
+      [...view.querySelectorAll("#fm-list .fm-memo")].find((t) => t.dataset.k === b.dataset.add)?.focus();
+    };
+    view.querySelector("#fm-copy").onclick = async (e) => {
+      const b = e.currentTarget, out = view.querySelector("#fm-out"), text = memoText();
+      try { await navigator.clipboard.writeText(text); out.hidden = true; b.textContent = "복사됨 — 대화창에 붙여 넣으세요"; setTimeout(count, 2500); }
+      catch { out.hidden = false; out.value = text; fit(out); out.select(); b.textContent = "아래 글을 직접 복사해 주세요"; }
+    };
+    const extra = view.querySelector('[data-k="new"]');
+    extra.value = memo.new || "";
+    fit(extra);
+    count();
     draw();
   };
 })();
