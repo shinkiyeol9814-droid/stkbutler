@@ -121,7 +121,7 @@ def export_index(ex_rows, mkt_rows):
 
 
 def export_for(name, ex, fx):
-    """종목명이 관련 종목에 든 품목들의 월별 수출. {m:[YYYYMM], fx:[원/달러], it:[[품목, 테마, 백만달러[], 톤[]]]}"""
+    """종목명이 관련 종목에 든 품목들의 월별 수출. {m:[YYYYMM], fx:[원/달러], it:[[품목, 테마, 백만달러[], 톤[], [HS코드…]]]}"""
     from stkler.trade import items
     mine = [(th, nm, hs) for th, nm, hs, who in items() if name and name in who]
     if not mine or not ex:
@@ -134,7 +134,7 @@ def export_for(name, ex, fx):
         usd = [sum(ex.get(h, {}).get(m, (0, 0))[0] for h in hs) for m in months]
         kg = [sum(ex.get(h, {}).get(m, (0, 0))[1] for h in hs) for m in months]
         if any(usd):
-            its.append([nm, th, [round(v / 1e6, 2) for v in usd], [round(v / 1e3, 1) for v in kg]])
+            its.append([nm, th, [round(v / 1e6, 2) for v in usd], [round(v / 1e3, 1) for v in kg], list(hs)])
     its.sort(key=lambda r: -sum(r[2][-12:]))
     if not its:
         return None

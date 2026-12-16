@@ -1856,7 +1856,7 @@
     }
   }
 
-  /** 수출실적 — 관세청 품목별 수출(국가 전체). co.X = {m:[YYYYMM], fx:[원/달러], it:[[품목, 테마, 백만달러[], 톤[]]]} */
+  /** 수출실적 — 관세청 품목별 수출(국가 전체). co.X = {m:[YYYYMM], fx:[원/달러], it:[[품목, 테마, 백만달러[], 톤[], [HS코드…]]]} (HS코드는 v1.29부터 — 옛 사본엔 없다) */
   /** 공급계약 — 단일판매ㆍ공급계약체결 공시 원문에서 뽑은 금액·상대·기간 (dart_own) */
   function contractCards(g, co) {
     later(g, codeJson("own", "D", co.code), (s, o) => {
@@ -1891,6 +1891,7 @@
     const g = section(box, "수출 실적");
     const capAt = Object.fromEntries(monthlyValuation(co).map((m) => [m.ym, m.cap]));
     const M = X.m, at = Object.fromEntries(M.map((m, i) => [m, i]));
+    const usd = (v) => (v == null || isNaN(v) ? "-" : `$${fmt.n(v, v < 10 ? 2 : v < 100 ? 1 : 0)}`);
     const won = (it, i) => (X.fx[i] ? (it[2][i] * X.fx[i]) / 100 : null);          // 백만달러 × 원/달러 → 억원
     const prev = (m, n) => { let y = +m.slice(0, 4), k = +m.slice(4) - n; while (k <= 0) { k += 12; y--; } return `${y}${String(k).padStart(2, "0")}`; };
     const back = (e, n) => { const o = []; for (let j = n - 1; j >= 0; j--) { const i = at[prev(e, j)]; if (i == null) return null; o.push(i); } return o; };
@@ -1920,13 +1921,30 @@
     card(g, { title: "관련 품목 수출금액", sub: `${unitName()} · 억원 · ${src}`, data: d, series: ser, wide: true, note });
     card(g, { title: "수출금액 합계 vs 시가총액", sub: `${unitName()} · 억원 · 시가총액은 기간 말 월말 종가 × 현재 주식수`, data: d, series: [
       { name: "수출금액 합계", key: "sum" }, { name: "시가총액", key: "cap", type: "line", color: css("--text") }] });
+    // 품목 ↔ HS코드 표 — 여러 코드를 합친 품목은 모두 적는다
+    const hsf = (h) => (/^\d{10}$/.test(h) ? `${h.slice(0, 4)}.${h.slice(4, 6)}-${h.slice(6)}` : h);
+    const hsOf = (it) => (it[4] || []).map(hsf);
+    if (X.it.some((it) => it[4]?.length)) {
+      const lm = M[M.length - 1], a = back(lm, 12), b0 = back(prev(lm, 12), 12);
+      const S1 = (it, idx, j) => (idx ? idx.reduce((u, i) => u + (it[j][i] || 0), 0) : null);
+      const hb = document.createElement("div");
+      hb.className = "card wide";
+      hb.innerHTML = `<h3>관련 품목과 HS코드</h3><div class="sub">최근 12개월(~${esc(lm.slice(0, 4))}.${esc(lm.slice(4))}) 국가 전체 수출 · 코드가 여럿인 품목은 모두 더한 값 · 전년 대비는 달러 기준</div>
+        <div class="tbl-wrap"><table class="data"><thead><tr><th>품목</th><th>HS코드</th><th>분류</th><th>수출금액</th><th>전년 대비</th><th>수출단가</th></tr></thead><tbody>${X.it.map((it) => {
+          const u = S1(it, a, 2), p = S1(it, b0, 2), k = S1(it, a, 3);
+          const w = a && a.every((i) => won(it, i) != null) ? a.reduce((t, i) => t + won(it, i), 0) : null;
+          const g1 = u != null && p > 0 ? (u / p - 1) * 100 : null;
+          return `<tr><td>${esc(it[0])}</td><td class="l">${hsOf(it).map(esc).join("<br>") || "-"}</td><td class="l">${esc(it[1])}</td><td>${fmt.eok(w)}</td><td class="${g1 > 0 ? "up" : g1 < 0 ? "down" : ""}">${fmt.pct(g1)}</td><td>${k > 0 ? usd((u * 1000) / k) + "/kg" : "-"}</td></tr>`;
+        }).join("")}</tbody></table></div>`;
+      g.appendChild(hb);
+      addCopy(hb);
+    }
     const last24 = M.slice(-24).map((m) => {
       const i = at[m], o = { label: `${m.slice(2, 4)}.${m.slice(4)}` };
       X.it.forEach((it, k) => { o["i" + k] = won(it, i); });
       return o;
     });
     card(g, { title: "월별 수출금액 (최근 24개월)", sub: "월 · 억원 · 관세청 확정치(1~2개월 늦게 나온다)", data: last24, series: ser });
-    const usd = (v) => (v == null || isNaN(v) ? "-" : `$${fmt.n(v, v < 10 ? 2 : v < 100 ? 1 : 0)}`);
     const wt = span.map((p) => {
       const o = { label: p.label };
       X.it.forEach((it, k) => { o["i" + k] = p.idx.reduce((a, i) => a + (it[3][i] || 0), 0) || null; });
@@ -1963,7 +1981,7 @@
         const u = p.idx.reduce((a, i) => a + it[2][i], 0), t = p.idx.reduce((a, i) => a + it[3][i], 0);
         return { label: p.label, v: t > 0 ? (u * 1000) / t : null };
       });
-      card(g, { title: `${it[0]} 수출단가`, sub: `${unitName()} · 달러/kg (수출금액 ÷ 중량) · ${it[1]}`, data: pd, fmt: usd, scale: true, series: [{ name: "수출단가", key: "v", type: "line" }] });
+      card(g, { title: `${it[0]} 수출단가`, sub: `${unitName()} · 달러/kg (수출금액 ÷ 중량) · ${it[1]}${it[4]?.length ? ` · HS ${hsOf(it).join(", ")}` : ""}`, data: pd, fmt: usd, scale: true, series: [{ name: "수출단가", key: "v", type: "line" }] });
     });
   }
 
