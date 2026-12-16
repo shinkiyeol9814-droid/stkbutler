@@ -60,7 +60,7 @@ def check_log(lines, day):
             bad.append(f"{m.group(1)}: {m.group(2)}종목만 들어옴")
         m = re.match(r"export: .*호출 (\d+)회, 실패 (\d+)", ln)
         if m and int(m.group(2)) > int(m.group(1)) * 0.1:
-            bad.append(f"export(수출실적): 호출 {m.group(1)}회 중 {m.group(2)}회 실패")
+            bad.append(f"export(수출실적): 받지 못한 것 {m.group(2)}개(호출 {m.group(1)}회) — 기존 값은 그대로, 다음 배치가 다시 받음")
         m = re.match(r"market: .*최근 (\d{8})", ln)
         if m and (datetime.strptime(day, "%Y-%m-%d") - datetime.strptime(m.group(1), "%Y%m%d")).days > 4:
             bad.append(f"market: 지수가 {m.group(1)}에서 멈춤")

@@ -24,6 +24,7 @@ _HTTP = requests.Session()
 _HTTP.mount("https://", HTTPAdapter(pool_connections=4, pool_maxsize=8))
 CALLS = 0
 GAP = 0.25          # 호출 사이 쉬는 초
+GIVE_UP = 5         # 연결 실패가 이만큼 연달아 나면 서버 장애로 보고 나머지는 부르지 않는다(2026-12-16: 234회가 30초씩 기다려 2시간)
 
 
 def key():
@@ -85,13 +86,19 @@ def windows(a, b):
 
 
 def collect(codes, a, b):
-    """여러 HS × 기간 → [{hs, ym, usd, kg}] — 하나씩 부른다(초당 한도). 실패한 것은 건너뛰고 (rows, 실패 목록)."""
-    rows, fail = [], []
+    """여러 HS × 기간 → [{hs, ym, usd, kg}] — 하나씩 부른다(초당 한도). 실패한 것은 건너뛰고 (rows, 실패 목록).
+    연결이 GIVE_UP번 연달아 안 되면 나머지는 부르지 않고 실패 목록에만 넣는다(다음 날 다시 받는다)."""
+    rows, fail, down = [], [], 0
     for h in codes:
         for x, y in windows(a, b):
+            if down >= GIVE_UP:
+                fail.append((h, x, "건너뜀(연결 안 됨)"))
+                continue
             try:
                 got = fetch(h, x, y)
+                down = 0
             except Exception as e:
+                down = down + 1 if isinstance(e, (requests.ConnectionError, requests.Timeout)) else 0
                 fail.append((h, x, str(e)[:80].split("?")[0]))
                 continue
             for ym, (usd, kg) in got.items():
