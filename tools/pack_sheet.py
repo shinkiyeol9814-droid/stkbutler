@@ -95,16 +95,19 @@ def do_check(st):
         print(f"  {tab:12}{cols:6}{len(rows):>8,}줄 · 전체 {n} · DART 대상 {nd} · 마지막 {last!r} · 머리 {hdr}", flush=True)
         if tab == "biz":          # 수집 단계와 읽은 보고서 수(src = 접수번호 쉼표 목록)
             full = [r for r in st._ws[tab].get("A:D", value_render_option=RAW)[1:] if r and r[0] not in ("", None)]
-            lv, ns = {}, sorted(len([x for x in str(r[3] if len(r) > 3 else "").split(",") if x]) for r in full)
+            lv, ns = {}, sorted(len([x for x in str(r[3] if len(r) > 3 else "").split(",") if x and x[0] != "v"]) for r in full)
             for r in full:
                 lv[str(r[2])] = lv.get(str(r[2]), 0) + 1
             print(f"    단계별 종목 {lv} · 종목당 읽은 보고서 중앙값 {ns[len(ns) // 2]}, 최대 {ns[-1]} · 12건 이상 {sum(n >= 12 for n in ns):,}종목")
-            prog = {}
+            prog = {"sq": {}, "oq": {}}
             for r in st.read_where("biz", [z(x[0]) for x in full if str(x[2]) == "2"][:300]):
-                P = {str(p) for p, v in (json.loads(r["json"]).get("sq") or {}).items() if v}      # '2026.09' 누적
-                n = sum(p[5:] == "03" or f"{p[:5]}{int(p[5:]) - 3:02d}" in P for p in P)            # 화면에 나오는 분기(12월 결산 기준)
-                prog[n] = prog.get(n, 0) + 1
-            print(f"    2단계 종목의 부문 매출이 나오는 분기 수 → 종목 수: {dict(sorted(prog.items()))}")
+                obj = json.loads(r["json"])
+                for k, d in prog.items():
+                    P = {str(p) for p, v in (obj.get(k) or {}).items() if v}                        # '2026.09' 누적
+                    n = sum(p[5:] == "03" or f"{p[:5]}{int(p[5:]) - 3:02d}" in P for p in P)        # 화면에 나오는 분기(12월 결산 기준)
+                    d[n] = d.get(n, 0) + 1
+            for k, nm in (("sq", "매출"), ("oq", "영업이익")):
+                print(f"    2단계 종목의 부문 {nm}이 나오는 분기 수 → 종목 수: {dict(sorted(prog[k].items()))}")
         if tab == "meta":
             print("   ", {str(r[0]): str(r[1])[:24] for r in rows if str(r[0]).endswith(("_empty", "last_run"))})
     qs = {}                          # 분기 재무: 종목마다 최근 12분기 중 몇 개가 있나

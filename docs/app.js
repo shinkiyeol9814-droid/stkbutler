@@ -1719,20 +1719,24 @@
     const oq = b.oq || {};
     const pick = (i) => Object.fromEntries(Object.entries(oq).map(([p, r]) => [p, r.map((x) => [x[0], x[i]])]));
     const ops = unitSeries(pick(2), null), sls = unitSeries(pick(1), null);
-    const srcOp = "재무제표 주석 '영업부문' · 매출은 같은 표(외부·순매출 우선)";
+    const srcOp = "재무제표 주석 '영업부문' · 매출은 같은 표(부문 간 거래 포함)";
     if (!ops.some((r) => Object.keys(r.v).length)) {
       card(g, { title: "사업부문별 영업이익", data: [], series: [{ key: "x" }], empty: Object.keys(b.src || {}).length && (b.ver || 0) >= 3
         ? "보고서 주석에서 부문별 영업이익 표를 찾지 못했습니다(단일 부문이거나 표 꼴이 다른 회사)."
         : "부문별 영업이익은 사업보고서를 다시 읽는 중입니다(새벽 배치가 시가총액 큰 종목부터)." });
     } else {
+      // 최신 부문을 앞에, 조직 개편으로 사라진 옛 부문을 뒤에 — 최신 이름만 그리면 옛 분기의 비중이 부풀려진다
       const last = [...ops].reverse().find((r) => Object.keys(r.v).length).v;
-      const names = Object.keys(last).sort((a, c) => Math.abs(last[c] || 0) - Math.abs(last[a] || 0)).slice(0, 7);
+      const peak = {};
+      for (const r of ops) for (const [n, v] of Object.entries(r.v)) if (v != null) peak[n] = Math.max(peak[n] || 0, Math.abs(v));
+      const names = [...Object.keys(last).sort((a, c) => Math.abs(last[c] || 0) - Math.abs(last[a] || 0)),
+        ...Object.keys(peak).filter((n) => !(n in last)).sort((a, c) => peak[c] - peak[a])].slice(0, 8);
       const ser = names.map((n) => ({ name: n, key: n }));
       const d = ops.map((r) => ({ label: r.label, ym: r.ym, ...Object.fromEntries(names.map((n) => [n, r.v[n] ?? null])) }));
       const lastRow = [...d].reverse().find((r) => names.some((n) => r[n] != null));
       if (lastRow) pieCard(g, `사업부문별 영업이익 비중 (${lastRow.label})`, "가장 최근 기간 · 적자 부문은 뺐다",
         names.map((n) => [n, lastRow[n]]).filter(([, v]) => v > 0));
-      card(g, { title: "사업부문별 영업이익", sub: `${uName(ops)} · 억원 · ${srcOp}`, data: d, gaps: true, series: ser.map((x) => ({ ...x, stack: "s" })) });
+      card(g, { title: "사업부문별 영업이익", sub: `${uName(ops)} · 억원 · ${srcOp}${Object.keys(peak).length > 8 ? " · 부문이 많아 8개만" : ""}`, data: d, gaps: true, series: ser.map((x) => ({ ...x, stack: "s" })) });
       const sh = d.map((r) => {
         const tot = names.reduce((a, n) => a + Math.max(0, r[n] || 0), 0);
         return { label: r.label, ...Object.fromEntries(names.map((n) => [n, tot > 0 && r[n] != null ? (Math.max(0, r[n]) / tot) * 100 : null])) };

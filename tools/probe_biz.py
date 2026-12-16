@@ -5,6 +5,7 @@
 
 결과 JSON은 화면이 읽는 biz 탭 json 열과 같은 모양이라 docs/local/에 두면 ?local로 화면을 확인할 수 있다.
 """
+import functools
 import json
 import re
 import os
@@ -22,6 +23,8 @@ def main():
     codes = [c.strip() for c in (sys.argv[1] if len(sys.argv) > 1 else "005930").split(",") if c.strip()]
     os.makedirs(OUT, exist_ok=True)
     cm = dart.corp_codes()
+    if os.environ.get("DEEP"):                            # 해석할 때와 남길 때 같은 원문을 두 번 받지 않게
+        biz.document = functools.lru_cache(maxsize=8)(biz.document)
     def run(code):
         try:
             one(code, cm)

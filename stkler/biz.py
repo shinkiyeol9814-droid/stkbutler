@@ -559,10 +559,11 @@ def _regions_from(txt, start):
 
 # ---------------------------------------------------------------- 부문별 영업이익 (재무제표 주석 '영업부문')
 _SEGNOTE = re.compile(r"영업\s*부문|보고\s*부문|부문\s*정보")
-_OP_ROW = re.compile(r"^(부문|보고부문)?(영업이익|영업손익|영업이익\(손실\)|영업손익\(손실\)|부문이익|부문손익|부문영업이익|부문영업손익|영업\(손\)익)")
-_SALES_ROW = [re.compile(r"^(외부|순|순외부)(고객)?(으로부터의)?(매출|영업수익|수익)"),
-              re.compile(r"^(매출액?|영업수익|수익)$"), re.compile(r"^(총|부문)(매출|영업수익|수익)")]
-_NOT_SEG = re.compile(r"합계|^계$|소계|총계|조정|제거|내부|연결|공통|상계|배부|미배분|전사|consolidat|elimin|total", re.I)
+_OP_ROW = re.compile(r"^(부문|보고부문|계속)?(영업이익|영업손익|영업이익\(손실\)|영업손익\(손실\)|부문이익|부문손익|부문영업이익|부문영업손익|영업\(손\)익)")
+# 매출은 부문 간 거래를 포함한 총매출 우선 — 순매출은 일부 보고서에만 있어, 섞으면 분기 계산과 이익률이 틀어진다(현대차)
+_SALES_ROW = [re.compile(r"^(총|부문|총부문)?(매출액?|영업수익|수익)(\((매출액|수익|영업수익)\))?$"),
+              re.compile(r"^(외부|순|순외부)(고객)?(으로부터의)?(매출|영업수익|수익)"), re.compile(r"^(총|부문)(매출|영업수익|수익)")]
+_NOT_SEG = re.compile(r"합계|^계$|소계|총계|조정|제거|내부|연결|공통|상계|배부|미배분|전사|재분류|변경효과|변경전|변경후|consolidat|elimin|total", re.I)
 _PERW = re.compile(r"당\s*기|전\s*기|당\s*분\s*기|전\s*분\s*기|당\s*반\s*기|전\s*반\s*기|누\s*적|3\s*개\s*월|6\s*개\s*월|9\s*개\s*월|제\s*\d+\s*기|20\d{2}\s*년?")
 
 
@@ -587,12 +588,22 @@ def _pick_period(labels, cols):
 _GENERIC = re.compile(r"^(구분|부문|보고부문|영업부문|사업부문|보고부문별|부문별|부문명|사업부|보고영업부문)$")
 
 
+# XBRL 주석 표(2023년 말부터)의 머리에 겹겹이 붙는 축 이름 — 부문 이름이 아니다
+_AXIS = re.compile(r"^(기업전체총계|기업전체|부문의합계|합계|\d분기|상반기|반기|고객의유형|외부고객|내부고객|중요한조정사항|\(?단위.*)$")
+
+
+def _seg_tidy(n):
+    """보고서마다 조금씩 다른 표기를 맞춘다: '기타(*1'·'DS부문'·'DS 부문' → '기타'·'DS'."""
+    n = re.sub(r"\s*\(\s*(\*|주\s*\d).*$", "", n).strip()
+    return re.sub(r"\s*부문$", "", n).strip() or n
+
+
 def _seg_name(parts):
     """머리 칸들 → 부문 이름 — '부문'·'보고부문' 같은 머리말, 기간·날짜 글자를 빼고 처음 남는 칸('컴포넌트 / 수동소자…'면 앞 칸)."""
     for p in parts:
         q = re.sub(r"\(?\s*(20\d{2}|\d{2})?\s*[.년]\s*\d{1,2}\s*[.월]\s*\d{1,2}\s*일?\s*\)?", "", p)   # 2022. 12. 31
         q = _PERW.sub("", q).strip(" ()[]:")
-        if not _clean(q) or _GENERIC.match(_clean(q)) or num(q) is not None:
+        if not _clean(q) or _GENERIC.match(_clean(q)) or _AXIS.match(_clean(q)) or num(q) is not None:
             continue
         return _name(q)
     return ""
@@ -600,17 +611,20 @@ def _seg_name(parts):
 
 def _seg_from_grid(g, mult):
     """표 하나 → [[부문, 매출(억), 영업이익(억)]] | None. 부문이 열(머리)이거나 행(첫 칸)인 두 꼴."""
-    first = next((i for i, r in enumerate(g) if any(num(c) is not None for c in r[1:])), None)
+    isnum = lambda c: num(c) is not None and not re.match(r"\s*20\d{2}(?![\d,.])", c)      # 머리의 연도('2022'·'2023 3분기')는 숫자로 안 본다
+    first = next((i for i, r in enumerate(g) if any(isnum(c) for c in r[1:])), None)
     if not first:
         return None
     width = max(len(r) for r in g)
-    head = g[max(0, first - 3):first]
+    xb = next((i for i, r in enumerate(g[:first]) if (r[0] or "").strip()), first)         # 첫 칸이 빈 줄이 이어지면 모두 머리다(XBRL — 부문·고객 유형·3개월/누적)
+    head = g[:xb] if xb >= 3 else g[max(0, first - 3):first]
+    abbr = next((r for r in g[xb:first] if "약칭" in (r[0] or "")), None) if xb >= 3 else None   # LG전자: 부문 약칭(HS·MS…) 줄
     labels, plist = [], []
     for c in range(width):
         parts = []
         for r in head:
             v = (r[c] if c < len(r) else "").strip()
-            if v and v not in parts:
+            if v and v not in parts and not re.match(r"\(?\s*단위", v):
                 parts.append(v)
         labels.append(" ".join(parts))
         plist.append(parts)
@@ -619,7 +633,7 @@ def _seg_from_grid(g, mult):
     def lead(r):                                  # 숫자 앞의 마지막 글자 칸('부문 | (주)LG | 588,220' → (주)LG)
         k = next((i for i, x in enumerate(r) if i and num(x) is not None), len(r))
         names = [x for x in r[:k] if x.strip() and num(x) is None and not _GENERIC.match(_clean(x))]
-        return _clean(names[-1]) if names else ""
+        return re.sub(r"^(\([가-하\d]\)|[①-⑳]|\d+[.)])|\((\*|주)\d*\)", "", _clean(names[-1])) if names else ""      # '(가)매출액'·'매출액(*2)' → '매출액'
     # 꼴 B: 머리에 '영업이익' 열 — 행마다 부문
     hl = [_clean(_PERW.sub("", l)) for l in labels]           # 머리 글자에서 기간 말을 뺀 것('당기 영업이익' → '영업이익')
     opc = [c for c in range(1, width) if _OP_ROW.search(hl[c])]
@@ -639,7 +653,7 @@ def _seg_from_grid(g, mult):
             o = num(r[opc[0]]) if opc[0] < len(r) else None
             s = num(r[sc[0]]) if sc and sc[0] < len(r) else None
             if o is not None:
-                out.append([_name(n)[:30], eok(s), eok(o)])
+                out.append([_seg_tidy(_name(n))[:30], eok(s), eok(o)])
         return out if len(out) >= 2 else None
     # 꼴 A: 행에 '영업이익' — 열마다 부문
     oprow = next((r for r in body if _OP_ROW.search(lead(r))), None)
@@ -655,7 +669,11 @@ def _seg_from_grid(g, mult):
         cols = _pick_period(labels, cols)
     out, seen = [], set()
     for c in cols:
-        n = _seg_name(plist[c])
+        deep = [x for x in plist[c] if _clean(_PERW.sub("", x))]                           # 가장 안쪽 머리 칸(3개월·누적은 빼고)
+        if deep and re.search(r"합계$", _clean(deep[-1])) and not re.match(r"고객의유형", _clean(deep[-1])):
+            continue                                                                       # 전체 합계 열('고객의 유형 합계'는 그 부문의 합계라 남긴다)
+        n = (abbr[c].strip() if abbr and c < len(abbr) else "") or _seg_name(plist[c])
+        n = _seg_tidy(n)
         if not n or _NOT_SEG.search(_clean(n)) or n in seen:
             continue
         seen.add(n)
@@ -682,8 +700,10 @@ def seg_profit(txt):
         return None
     end = re.search(r"<TITLE[^>]*>[^<]*(?<!연결)(?<!연결 )재무제표\s*주석", txt[m.end():]) if "연결" in m.group(0) else None
     stop = m.end() + end.start() if end else len(txt)
-    seen = set()
+    seen, best = set(), None
     for k in _SEGNOTE.finditer(txt, m.start(), stop):
+        if best and k.end() > best[1] + 40000:
+            break
         for tm in _TABLE.finditer(txt, k.end(), stop):     # 끝을 자르면 긴 표가 안 잡힌다 → 시작 위치로 멈춘다
             if tm.start() > k.end() + 20000:
                 break
@@ -696,12 +716,24 @@ def seg_profit(txt):
             if len(g) < 3:
                 continue
             mult, _ = unit_mult(txt, tm.start())
+            if mult is None:                        # 단위를 표 첫 줄에 적은 회사(HD현대중공업)
+                inner = " ".join(g[0])
+                mult, _ = unit_mult(inner, len(inner))
             if mult is None:
                 continue
             got = _not_region(_seg_from_grid(g, mult))
-            if got:
+            if not got:
+                continue
+            # 3개월 표와 누적 표를 따로 싣는 회사(삼성전자 3분기)는 누적을 쓴다 — 표 바로 앞 글로 가린다
+            w = re.findall(r"전\s*(?:분\s*기|반\s*기|기)|당\s*(?:분\s*기|반\s*기|기)|누\s*적", _txt(txt[max(0, tm.start() - 1500):tm.start()])[-60:] + " " + " ".join(g[0][:3]))
+            prior = [x for x in w if "적" not in x][-1:]
+            if best is None:
+                best = (got, tm.start())
+                if w and "적" in w[-1]:
+                    return got
+            elif w and "적" in w[-1] and not (prior and prior[0].startswith("전")) and len({x[0] for x in got} & {x[0] for x in best[0]}) >= 2:
                 return got
-    return None
+    return best[0] if best else None
 
 
 # ---------------------------------------------------------------- 자회사 (타법인 출자현황 API)
@@ -745,7 +777,7 @@ def parse_name(nm):
     return {"period": f"{m.group(2)}.{m.group(3)}", "annual": m.group(1) == "사업", "nm": re.sub(r"\s+", " ", nm).strip()}
 
 
-VER = 5      # 해석이 바뀌면 올린다(3: 부문 영업이익, 4: 사업의 개요 본문 2026-12-14, 5: 기간별 % 가동률 표 2026-12-15) — 낮은 판의 종목은 2단계에서 원문을 다시 읽는다
+VER = 6      # 해석이 바뀌면 올린다(3: 부문 영업이익, 4: 사업의 개요 본문 2026-12-14, 5: 기간별 % 가동률 표 2026-12-15, 6: 부문 영업이익 XBRL 표·누적·이름 맞추기 2026-12-16) — 낮은 판의 종목은 2단계에서 원문을 다시 읽는다
 
 
 def parse_report(rep, with_tables):
@@ -762,7 +794,34 @@ def parse_report(rep, with_tables):
     return out
 
 
-def merge(obj, rep, got, keep=12):
+def _bigrams(s):
+    s = _clean(s)
+    return {s[i:i + 2] for i in range(len(s) - 1)}
+
+
+def _align(d):
+    """부문 이름이 바뀐 것을 최신 이름으로 — 이웃한 두 기간에서 사라진 이름과 새 이름이 비슷하면 같은 부문으로 본다
+    (광학통신솔루션 → 광학솔루션, Haman → Harman). 비슷하지 않으면(H&A → HS) 개편으로 보고 그대로 둔다."""
+    ps = sorted(d)
+    for i in range(len(ps) - 1, 0, -1):
+        new, old = [r[0] for r in d[ps[i]]], [r[0] for r in d[ps[i - 1]]]
+        gone, come = [n for n in old if n not in new], [n for n in new if n not in old]
+        for g in sorted(gone, key=lambda n: max([len(_bigrams(n) & _bigrams(c)) for c in come], default=0), reverse=True):
+            sim = lambda c: len(_bigrams(g) & _bigrams(c)) * 2 / max(1, len(_bigrams(g)) + len(_bigrams(c)))
+            c = max(come, key=sim, default=None)
+            if c and not (sim(c) >= 0.6 or c.startswith(g) or g.startswith(c)):
+                # 나머지 부문(둘 이상)이 그대로인데 하나만 사라지고 하나만 생겼으면 이름만 바뀐 것(자동차 → 차량)
+                alone = len(gone) == len(come) == 1 and len([n for n in old if n in new and n != "합계"]) >= 2
+                c = c if alone else None
+            if c:
+                come.remove(c)
+                gone = [n for n in gone if n != g]
+                for r in d[ps[i - 1]]:
+                    if r[0] == g:
+                        r[0] = c
+
+
+def merge(obj, rep, got, keep=13):
     """종목 묶음(obj)에 보고서 하나의 결과를 넣는다. 같은 기간은 새 접수번호가 이긴다.
     보고서별(기간 'YYYY.MM') 값: bl 수주잔고, ut 가동률, sq 부문 매출 누적, rq 연구개발비 누적, gq 지역 매출 누적,
       oq 부문 [매출, 영업이익] 누적(주석 영업부문 — v3)
@@ -779,8 +838,10 @@ def merge(obj, rep, got, keep=12):
             d[p] = v
         else:
             d.pop(p, None)
-        for old in sorted(d)[:-keep]:
+        for old in sorted(d)[:-keep]:               # 누적끼리 빼서 분기를 내므로 12개 분기엔 13건
             d.pop(old)
+        if k in ("oq", "sq"):
+            _align(d)
     if rep["annual"]:
         if seg.get("years"):
             s = obj.setdefault("seg", {})
