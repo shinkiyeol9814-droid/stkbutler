@@ -39,11 +39,16 @@ def one(code, cm):
         if not cc:
             print(f"{code}: 고유번호 없음")
             return
-        reps = biz.want_reports(biz.report_list(cc), recent=5, anchors=1)     # 배치 1단계와 같은 범위
+        deep = os.environ.get("DEEP")                # 2단계와 같은 범위 + 주석 원문을 남긴다(로컬에서 해석을 고칠 때)
+        reps = biz.want_reports(biz.report_list(cc), *((13, 3) if deep else (5, 1)))     # 배치 1단계와 같은 범위
         obj = {"v": 1, "code": code}
         latest = max((r["period"] for r in reps), default="")
         for rep in sorted(reps, key=lambda r: r["period"]):
             got = biz.parse_report(rep, with_tables=rep["period"] == latest)
+            if deep:
+                import gzip
+                with gzip.open(f"{OUT}/doc_{code}_{rep['period']}.xml.gz", "wt", encoding="utf-8") as f:
+                    f.write(biz.document(rep["rcept_no"]) or "")
             if got is not None:
                 biz.merge(obj, rep, got)
         ann = max((r["period"] for r in reps if r["annual"]), default="")
