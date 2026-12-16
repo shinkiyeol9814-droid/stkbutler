@@ -13,6 +13,9 @@ on:
       seg:
         description: "부문 영업이익을 못 찾은 보고서의 표 출력(1)"
         default: ""
+      deep:
+        description: "최근 13건까지 읽고 원문도 아티팩트로 남기기(1)"
+        default: ""
       mode:
         description: "biz(사업정보) | own(주주·자사주·공급계약) | own-raw(응답 원본 키도)"
         default: "biz"
@@ -37,6 +40,7 @@ jobs:
           PYTHONUNBUFFERED: "1"
           DUMP_ACCT: ${{ inputs.dump }}
           DUMP_SEG: ${{ inputs.seg }}
+          DEEP: ${{ inputs.deep }}
           RAW: ${{ inputs.mode == 'own-raw' && '1' || '' }}
         run: |
           if [ "${{ inputs.mode }}" = "biz" ]; then python tools/probe_biz.py "${{ inputs.codes }}"; else python tools/probe_own.py "${{ inputs.codes }}"; fi
