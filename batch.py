@@ -36,7 +36,7 @@ FIRST_YEAR = 2015
 DART_BUDGET = int(os.environ.get("DART_BUDGET", "15000"))   # 하루 20,000회 중 이 배치가 쓸 몫
 # 배치 시작부터 이 시간(분)이 지나면 DART 단계는 멈추고 다음 단계로 넘어간다.
 # GitHub 잡 제한(5시간)에 걸려 통째로 취소되면 받은 것도 못 남기고 인사이트·build도 못 돈다.
-DART_MINUTES = float(os.environ.get("DART_MINUTES", "210"))
+DART_MINUTES = float(os.environ.get("DART_MINUTES", "240"))
 FLUSH_CALLS = 500       # DART를 이만큼 부를 때마다 받은 행과 진행 상태를 저장한다
 BUILD_MINUTES = float(os.environ.get("BUILD_MINUTES", "20"))  # dart_full 도중 이 간격으로 받은 종목만 화면에 반영
 _BUILD_CACHE = {}       # 중간 반영 때 그동안 안 바뀌는 탭은 한 번만 읽는다
@@ -46,7 +46,7 @@ DART_Q_MINUTES = float(os.environ.get("DART_Q_MINUTES", "60"))
 # DART 응답이 느리다(첫 백필 실측: 다중회사 주요계정 한 번에 평균 25초) — 한 번에 하나씩 기다리면 시간이 다 간다.
 # 그래서 이만큼 동시에 부른다. 하루 호출 한도(20,000)는 그대로이고, 너무 늘리면 DART가 IP를 막을 수 있다.
 DART_WORKERS = int(os.environ.get("DART_WORKERS", "8"))
-BIZ_MINUTES = float(os.environ.get("BIZ_MINUTES", "90"))     # 사업정보(원문) 백필에 쓰는 시간 상한
+BIZ_MINUTES = float(os.environ.get("BIZ_MINUTES", "150"))    # 사업정보(원문) 백필에 쓰는 시간 상한 — 늘릴 땐 DART_MINUTES·nightly timeout도 같이(뒤 단계가 굶는다)
 BIZ_WORKERS = int(os.environ.get("BIZ_WORKERS", "12"))       # 원문은 한 건 수 초~30초 — 동시에 여러 종목
 BIZ_TOP2 = int(os.environ.get("BIZ_TOP2", "300"))           # 1단계가 덜 끝나도 2단계(최근 12건)를 먼저 받을 시총 상위 종목 수
 BIZ_CALLS = int(os.environ.get("BIZ_CALLS", "8000"))         # 하루 DART 몫 중 사업정보 몫 — 2026-12-13 4,000→8,000 (종목당 약 7.6회, 하룻밤 약 1,050사)
