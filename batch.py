@@ -827,7 +827,7 @@ def step_biz(st, meta, codes):
     # 2단계는 1단계가 끝난 뒤가 원칙이지만, 시총 상위 BIZ_TOP2사는 먼저 받는다 — 큰 종목의 분기 추이가
     # 몇 주씩 4개 분기에 머물지 않게(2026-12-16, 삼성전기). universe는 시총 순이다.
     top = {u["code"] for u in uni[:BIZ_TOP2]}
-    mark = f"v{biz.VER}"                                   # src 열 끝에 읽은 판을 적는다 — 2단계까지 끝난 종목도 판이 낮으면 다시 읽는다
+    mark = biz.MARK                                   # src 열 끝에 읽은 판을 적는다 — 2단계까지 끝난 종목도 판이 낮으면 다시 읽는다
     deeper = [u["code"] for u in uni if u["code"] in index and (index[u["code"]][1] < 2 or mark not in index[u["code"]][0].split(","))
               and (not fresh or u["code"] in top) and not (u["code"] in new and index[u["code"]][1] >= 2)]   # 새 보고서가 있으면 그 일이 통째로 다시 읽는다
     deeper.sort(key=lambda c: index[c][1] >= 2 and c not in top)      # 판만 낮은 작은 종목은 맨 뒤
@@ -836,7 +836,7 @@ def step_biz(st, meta, codes):
     def one(job):
         code, reps, prev, lvl = job
         obj = prev or {"v": 1, "code": code}
-        if prev and prev.get("ver", 0) < biz.VER:          # 판이 낮으면 새 보고서 하나만 더하지 않고 그 단계를 통째로 다시 읽는다
+        if prev and mark not in index[code][0].split(","):  # 판이 낮으면 새 보고서 하나만 더하지 않고 그 단계를 다시 본다(해석이 바뀌었으면 통째로, 아니면 빠진 것만)
             reps = None
         if reps is None:                                   # 단계 수집: 목록부터
             allr = biz.report_list(job_cc[code])
@@ -879,7 +879,7 @@ def step_biz(st, meta, codes):
             if isinstance(res, tuple):
                 code, obj = res
                 rows.append({"code": code, "updated": now_str(), "lvl": obj.get("lvl", 0),
-                             "src": ",".join(sorted(obj.get("src", {})) + [f"v{obj.get('ver', 0)}"]), "json": _biz_json(obj)})
+                             "src": ",".join(sorted(obj.get("src", {})) + [biz.MARK if obj.get("ver") == biz.VER else f"v{obj.get('ver', 0)}"]), "json": _biz_json(obj)})
             elif not isinstance(res, dart.RateLimited):
                 print(f"  ! biz {res!r}"[:200])
         st.upsert("biz", rows)

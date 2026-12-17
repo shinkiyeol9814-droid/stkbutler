@@ -11,6 +11,7 @@
 import html
 import io
 import re
+import xml.etree.ElementTree as ET
 import zipfile
 
 from stkler import dart
@@ -23,10 +24,23 @@ _CELL = re.compile(r"<(TH|TD|TE|TU)\b([^>]*)>(.*?)</\1>", re.S | re.I)
 _TITLE = re.compile(r"<TITLE[^>]*>(.*?)</TITLE>", re.S | re.I)
 
 
+def _zip_or_none(raw, rcept_no):
+    """압축 파일이면 그대로, 아니면 None. 한도 초과(020)는 '파일 없음'으로 넘기지 않고 멈춘다."""
+    if raw[:2] == b"PK":
+        return raw
+    m = re.search(rb"<status>(\d+)</status>", raw)
+    st = m.group(1).decode() if m else "?"
+    if st == "020":
+        raise dart.RateLimited("원문 호출 한도")
+    if st not in ("013", "014"):
+        raise RuntimeError(f"DART 원문 {rcept_no} 상태 {st}")
+    return None
+
+
 def document(rcept_no):
-    """원문 XML 전체(본문 + 첨부를 이어 붙임 — 첫 파일이 본문이라는 보장이 없다)."""
-    raw = dart._get("document.xml", rcept_no=rcept_no)
-    if raw[:2] != b"PK":
+    """원문 XML 전체(본문 + 첨부를 이어 붙임 — 첫 파일이 본문이라는 보장이 없다). DART에 파일이 없으면 None."""
+    raw = _zip_or_none(dart._get("document.xml", rcept_no=rcept_no), rcept_no)
+    if raw is None:
         return None
     z = zipfile.ZipFile(io.BytesIO(raw))
     parts = []
@@ -758,7 +772,8 @@ _PNM = re.compile(r"(사업|반기|분기)보고서\s*\((\d{4})\.(\d{2})\)")
 
 
 def report_list(corp_code, bgn="20150101", end=None):
-    """정기보고서 [{rcept_no, period:'YYYY.MM', annual, nm, dt}] 최신순 — 정정이 있으면 늦게 낸 것만."""
+    """정기보고서 [{rcept_no, period:'YYYY.MM', annual, nm, dt}] 최신순 — 정정이 있으면 늦게 낸 것.
+    먼저 낸 것은 alt에 둔다: [첨부정정]은 원문 파일이 없을 때가 있다(한화에어로스페이스 2025년 사업보고서)."""
     from datetime import date
     rows = dart._get("list.json", corp_code=corp_code, bgn_de=bgn, end_de=end or date.today().strftime("%Y%m%d"),
                      pblntf_ty="A", page_count="100")
@@ -766,7 +781,9 @@ def report_list(corp_code, bgn="20150101", end=None):
     for x in sorted(rows if isinstance(rows, list) else [], key=lambda z: z.get("rcept_dt", "")):
         r = parse_name(x.get("report_nm", ""))
         if r:
-            latest[r["period"]] = {**r, "rcept_no": x["rcept_no"], "dt": x.get("rcept_dt", "")}
+            was = latest.get(r["period"])
+            latest[r["period"]] = {**r, "rcept_no": x["rcept_no"], "dt": x.get("rcept_dt", ""),
+                                   "alt": [was["rcept_no"]] + was["alt"] if was else []}
     return sorted(latest.values(), key=lambda z: z["period"], reverse=True)
 
 
@@ -780,11 +797,77 @@ def parse_name(nm):
 VER = 6      # 해석이 바뀌면 올린다(3: 부문 영업이익, 4: 사업의 개요 본문 2026-12-14, 5: 기간별 % 가동률 표 2026-12-15, 6: 부문 영업이익 XBRL 표·누적·이름 맞추기 2026-12-16) — 낮은 판의 종목은 2단계에서 원문을 다시 읽는다
 
 
-def parse_report(rep, with_tables):
-    """보고서 하나 → {bl, ut, seg, rd, reg, T?}. 원문이 없으면 None."""
-    txt = document(rep["rcept_no"])
-    if not txt:
+FIX = 1      # 해석은 그대로인데 못 받은 보고서를 다시 찾아야 할 때 올린다 — 읽은 것은 두고 빠진 보고서만 받는다(1: 원문 없는 정정본 2026-12-17)
+MARK = f"v{VER}.{FIX}"      # biz 탭 src 열 끝에 적는 판
+
+
+def xbrl_segments(rep):
+    """원문이 없는 보고서의 부문별 매출·영업이익 — 공식 API의 재무제표 원본(XBRL)에서. [[부문, 매출(억), 영업이익(억)]] 누적 | None."""
+    mon = rep["period"][5:]
+    rc = ("11011",) if rep["annual"] else ("11012",) if "반기" in rep["nm"] else ("11013", "11014") if mon <= "06" else ("11014", "11013")
+    for c in rc:
+        raw = _zip_or_none(dart._get("fnlttXbrl.xml", rcept_no=rep["rcept_no"], reprt_code=c), rep["rcept_no"])
+        if raw:
+            return _xbrl_seg(raw, rep["period"])
+    return None
+
+
+_XI, _XD = "{http://www.xbrl.org/2003/instance}", "{http://xbrl.org/2006/xbrldi}"
+_XL, _LK = "{http://www.w3.org/1999/xlink}", "{http://www.xbrl.org/2003/linkbase}"
+
+
+def _xbrl_seg(raw, period):
+    z = zipfile.ZipFile(io.BytesIO(raw))
+    inst = next((n for n in z.namelist() if n.endswith(".xbrl")), None)
+    lab = next((n for n in z.namelist() if n.endswith("lab-ko.xml")), None)
+    if not inst or not lab:
         return None
+    loc, res, name = {}, {}, {}
+    tree = ET.fromstring(z.read(lab))
+    for el in tree.iter(_LK + "loc"):
+        loc[el.get(_XL + "label")] = el.get(_XL + "href", "").split("#")[-1]
+    for el in tree.iter(_LK + "label"):
+        if el.get(_XL + "role", "").endswith("/label"):
+            res[el.get(_XL + "label")] = el.text or ""
+    for el in tree.iter(_LK + "labelArc"):
+        if el.get(_XL + "to") in res:
+            name.setdefault(loc.get(el.get(_XL + "from")), res[el.get(_XL + "to")])
+    root = ET.fromstring(z.read(inst))
+    ctx = {}
+    for c in root.iter(_XI + "context"):           # 연결 + 부문 축 하나만 있는, 이번 보고서 말에 끝나는 기간
+        p = c.find(_XI + "period")
+        s, e = p.findtext(_XI + "startDate"), p.findtext(_XI + "endDate")
+        if not s or e[:7] != period.replace(".", "-"):
+            continue
+        dims = {m.get("dimension").split(":")[-1]: m.text.strip() for m in c.iter(_XD + "explicitMember")}
+        if not dims.pop("ConsolidatedAndSeparateFinancialStatementsAxis", "ConsolidatedMember").endswith("ConsolidatedMember"):
+            continue
+        if len(dims) == 1 and next(iter(dims)) in ("SegmentConsolidationItemsAxis", "SegmentsAxis"):
+            ctx[c.get("id")] = (s, next(iter(dims.values())))
+    vals = {}
+    for el in root:
+        c, tag = ctx.get(el.get("contextRef")), el.tag.split("}")[-1]
+        k = {"Revenue": 1, "OperatingIncomeLoss": 2, "ProfitLossFromOperatingActivities": 2}.get(tag)
+        if c and k and (el.text or "").strip():
+            vals.setdefault(c[0], {}).setdefault(c[1], {})[k] = round(float(el.text) / 1e8, 1)
+    if not vals:
+        return None
+    out = []
+    for mem, v in vals[min(vals)].items():         # 가장 이른 시작일 = 누적(반기·3분기 보고서엔 3개월 값도 있다)
+        nm = re.sub(r"\s*\[[^\]]*\]\s*$", "", name.get(mem.replace(":", "_"), "")).strip()
+        if nm and not _GENERIC.match(_clean(nm)) and not _NOT_SEG.search(_clean(nm)) and 2 in v:
+            out.append([_seg_tidy(nm), v.get(1), v[2]])
+    return out if len(out) >= 2 else None
+
+
+def parse_report(rep, with_tables):
+    """보고서 하나 → {bl, ut, seg, rd, reg, T?}. 원문이 없으면 먼저 낸 같은 기간 보고서(alt), 그것도 없으면 XBRL의 부문 실적만
+    ({op, part}) → 그것도 없으면 None."""
+    txt = next((t for t in map(document, [rep["rcept_no"], *rep.get("alt", [])]) if t), None)
+    if not txt:
+        op = xbrl_segments(rep)
+        print(f"  원문 없음: {rep['rcept_no']} {rep['nm']} → {'XBRL 부문 실적만' if op else '건너뜀'}")
+        return {"op": op, "part": True} if op else None
     fy = int(rep["period"][:4])
     out = {"bl": backlog(txt), "ut": utilization(txt, fy), "seg": segments(txt, fy), "rd": rnd(txt, fy), "reg": regions(txt),
            "op": seg_profit(txt)}
@@ -836,7 +919,7 @@ def merge(obj, rep, got, keep=13):
         d = obj.setdefault(k, {})
         if v:
             d[p] = v
-        else:
+        elif not got.get("part"):                   # 부문 실적만 얻은 보고서(원문 없음)는 먼저 읽어 둔 다른 값을 지우지 않는다
             d.pop(p, None)
         for old in sorted(d)[:-keep]:               # 누적끼리 빼서 분기를 내므로 12개 분기엔 13건
             d.pop(old)
