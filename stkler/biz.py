@@ -879,6 +879,58 @@ def seg_profit(txt):
     return best[0] if best else None
 
 
+_ONE_SEG = re.compile(r"단일(?:의)?(?:보고|영업|사업)?부문")
+
+
+def single_segment(txt):
+    """회사가 '보고부문이 단일부문'이라고 적었는가 — 그러면 부문별 영업이익 표가 없다(못 찾은 것이 아니다)."""
+    return any(_ONE_SEG.search(re.sub(r"\s+", "", _TAG.sub("", txt[m.start():m.start() + 300]))) for m in re.finditer(r"단일", txt))
+
+
+# ---------------------------------------------------------------- 직원 현황 ('임원 및 직원 등의 현황' 표)
+def staff(txt):
+    """[직원 수, 여성, 급여 총액(억, 그 해 누적), 1인 평균(만원, 그 해 누적)] | None.
+    분기마다 적는 회사도 있고(로보티즈·레인보우로보틱스), 반기·사업보고서에만 적는 회사도 많다(삼성전자·현대차)."""
+    for tm in _TABLE.finditer(txt):
+        if not re.search(r"근\s*속", tm.group(0)):
+            continue
+        g = grid(tm.group(0))
+        hn = next((i for i, r in enumerate(g) if any(_clean(c) in ("남", "여", "남자", "여자", "남성", "여성") for c in r[:3])), None)
+        if not hn:
+            continue
+        width = max(len(r) for r in g)
+        lab = ["".join(dict.fromkeys(_clean(r[c].replace("&cr;", "")) for r in g[:hn] if c < len(r))) for c in range(width)]
+        find = lambda rx: next((c for c in range(width) if re.search(rx, lab[c])), None)
+        cn, ct, ca = find(r"합계$"), find(r"급여총액"), find(r"평균급여")
+        if cn is None:
+            continue
+        val = lambda r, c: num(r[c]) if c is not None and c < len(r) else None
+        body = g[hn:]
+        sex = lambda r: next((_clean(c)[0] for c in r[:3] if _clean(c) in ("남", "여", "남자", "여자", "남성", "여성")), "")
+        sub = [r for r in body if sex(r) and re.search(r"합계|총계|소계", _clean(r[0]))]      # '성별합계 | 여' 줄이 있으면 그것만(사업부 줄과 겹친다)
+        rows = sub if {sex(r) for r in sub} == {"남", "여"} else [r for r in body if sex(r) and r not in sub]
+        tot = next((r for r in reversed(body) if not sex(r) and re.search(r"합계|총계|^계$", _clean(r[0]))), None)
+        n = val(tot, cn) if tot else None
+        if not n:
+            n = sum(val(r, cn) or 0 for r in rows)
+        if not n:
+            continue
+        f = sum(val(r, cn) or 0 for r in rows if sex(r) == "여")
+        pay = (val(tot, ct) if tot else None) or sum(val(r, ct) or 0 for r in rows) or None
+        eok = avg = None
+        if pay:
+            ok = lambda m: m and 1.5e6 <= pay * m / n <= 1e9                                 # 1인당 150만~10억 원(1분기 누적부터 연간까지)
+            mult, _ = unit_mult(txt, tm.start())
+            avg0 = (val(tot, ca) if tot else None)
+            mult = mult if ok(mult) else next((m for m in (1e6, 1e3, 1.0) if ok(m)), None)
+            if mult:
+                eok, avg = round(pay * mult / 1e8, 2), round(pay * mult / n / 1e4)
+                if avg0 and ok(mult) and 0.5 < avg0 * mult / (pay * mult / n) < 2:            # 회사가 적은 1인 평균(월 평균 인원 기준)이 있으면 그 값
+                    avg = round(avg0 * mult / 1e4)
+        return [int(n), int(f) if f <= n and rows else None, eok, avg]
+    return None
+
+
 # ---------------------------------------------------------------- 자회사 (타법인 출자현황 API)
 def subsidiaries(corp_code, year):
     """[[법인명, 지분율%, 장부가(억원), 목적, 총자산(억원), 순이익(억원)]] 장부가 큰 순 30개 — 사업보고서 기준. 금액 단위는 원."""
@@ -923,7 +975,7 @@ def parse_name(nm):
     return {"period": f"{m.group(2)}.{m.group(3)}", "annual": m.group(1) == "사업", "nm": re.sub(r"\s+", " ", nm).strip()}
 
 
-VER = 7      # 해석이 바뀌면 올린다(7: 옛날 순 연도 열·'제 N(당) 기'·묶음 합계·지역 매출 2026-12-19, 3: 부문 영업이익, 4: 사업의 개요 본문 2026-12-14, 5: 기간별 % 가동률 표 2026-12-15, 6: 부문 영업이익 XBRL 표·누적·이름 맞추기 2026-12-16) — 낮은 판의 종목은 2단계에서 원문을 다시 읽는다
+VER = 8      # 해석이 바뀌면 올린다(8: 직원 현황·단일 부문 표시·옛 사업보고서의 수주잔고·가동률·지역 보관 2026-12-19, 7: 옛날 순 연도 열·'제 N(당) 기'·묶음 합계·지역 매출 2026-12-19, 3: 부문 영업이익, 4: 사업의 개요 본문 2026-12-14, 5: 기간별 % 가동률 표 2026-12-15, 6: 부문 영업이익 XBRL 표·누적·이름 맞추기 2026-12-16) — 낮은 판의 종목은 2단계에서 원문을 다시 읽는다
 
 
 FIX = 1      # 해석은 그대로인데 못 받은 보고서를 다시 찾아야 할 때 올린다 — 읽은 것은 두고 빠진 보고서만 받는다(1: 원문 없는 정정본 2026-12-17)
@@ -999,7 +1051,8 @@ def parse_report(rep, with_tables):
         return {"op": op, "part": True} if op else None
     fy = int(rep["period"][:4])
     out = {"bl": backlog(txt), "ut": utilization(txt, fy), "seg": segments(txt, fy), "rd": rnd(txt, fy), "reg": regions(txt, fy),
-           "op": seg_profit(txt)}
+           "op": seg_profit(txt), "em": staff(txt)}
+    out["one"] = not out["op"] and single_segment(txt)
     if with_tables:
         out["T"] = tables(txt)
         out["ov"] = overview(txt)
@@ -1033,27 +1086,37 @@ def _align(d):
                         r[0] = c
 
 
+_KEEP_ANNUAL = ("bl", "ut", "gq", "em")     # 3년 간격으로 받은 옛 사업보고서 값도 남긴다(화면의 '연도' 보기)
+
+
 def merge(obj, rep, got, keep=13):
     """종목 묶음(obj)에 보고서 하나의 결과를 넣는다. 같은 기간은 새 접수번호가 이긴다.
     보고서별(기간 'YYYY.MM') 값: bl 수주잔고, ut 가동률, sq 부문 매출 누적, rq 연구개발비 누적, gq 지역 매출 누적,
-      oq 부문 [매출, 영업이익] 누적(주석 영업부문 — v3)
+      oq 부문 [매출, 영업이익] 누적(주석 영업부문 — v3), em 직원 [수, 여성, 급여 총액 억, 1인 평균 만원] (v8)
+    one {기간: 1}: 단일 부문이라고 적은 보고서, ann: 읽은 사업보고서 기간들
     사업보고서 다년 값: seg {보고서연도: [[부문, {연도: 값}]]}, rdy {연도: 값}"""
     p = rep["period"]
     obj["ver"] = VER
     obj.setdefault("src", {})[rep["rcept_no"]] = p
     seg, rd, reg = got.get("seg") or {}, got.get("rd") or {}, got.get("reg") or {}
     per = {"bl": got.get("bl"), "ut": got.get("ut"), "sq": seg.get("cur"),
-           "rq": {"v": rd["cur"], "r": rd.get("ratio")} if rd else None, "gq": reg.get("cur"), "oq": got.get("op")}
+           "rq": {"v": rd["cur"], "r": rd.get("ratio")} if rd else None, "gq": reg.get("cur"), "oq": got.get("op"), "em": got.get("em")}
     for k, v in per.items():
         d = obj.setdefault(k, {})
         if v:
             d[p] = v
         elif not got.get("part"):                   # 부문 실적만 얻은 보고서(원문 없음)는 먼저 읽어 둔 다른 값을 지우지 않는다
             d.pop(p, None)
+        ann = {a for a in obj.get("ann", [])} | ({p} if rep["annual"] else set())
         for old in sorted(d)[:-keep]:               # 누적끼리 빼서 분기를 내므로 12개 분기엔 13건
-            d.pop(old)
+            if not (k in _KEEP_ANNUAL and old in ann):
+                d.pop(old)
         if k in ("oq", "sq"):
             _align(d)
+    if rep["annual"]:
+        obj["ann"] = sorted({*obj.get("ann", []), p})
+    if not got.get("part"):
+        obj["one"] = {**obj.get("one", {}), p: 1} if got.get("one") else {q: 1 for q in obj.get("one", {}) if q != p}
     if rep["annual"]:
         if seg.get("years"):
             s = obj.setdefault("seg", {})
