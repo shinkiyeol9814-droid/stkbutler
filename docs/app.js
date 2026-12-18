@@ -540,10 +540,10 @@
     body.appendChild(box);
     const c = C();
     const chart = EC.init(box, null, { renderer: "svg" });
-    chart.setOption({ color: c.s, tooltip: { trigger: "item", valueFormatter: (v) => `${f(v)} (${fmt.pct((v / tot) * 100)})` },
+    chart.setOption({ color: c.s, tooltip: { trigger: "item", backgroundColor: c.surface2, borderColor: c.line, textStyle: { fontSize: 12, color: c.text }, valueFormatter: (v) => `${f(v)} (${fmt.pct((v / tot) * 100)})` },
       legend: { type: "scroll", bottom: 0, textStyle: { color: c.text2 } },
-      series: [{ type: "pie", radius: ["42%", "70%"], center: ["50%", "45%"], data: items.map(([name, value]) => ({ name, value })),
-        label: { color: c.text2, formatter: (p) => `${p.name}\n${fmt.n(p.percent, 1)}%` }, itemStyle: { borderColor: c.surface, borderWidth: 2 } }] });
+      series: [{ type: "pie", radius: ["36%", "62%"], center: ["50%", "45%"], labelLine: { length: 8, length2: 8 }, data: items.map(([name, value]) => ({ name, value })),
+        label: { color: c.text2, overflow: "none", formatter: (p) => `${p.name}\n${fmt.n(p.percent, 1)}%` }, itemStyle: { borderColor: c.surface, borderWidth: 2 } }] });
     state.charts.push(chart);
   }
 
