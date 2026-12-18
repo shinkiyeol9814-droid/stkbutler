@@ -175,15 +175,41 @@ class LocalStore:
                 w.writerow([_cell(r.get(h)) for h in hdr])
 
 
+def _retry_client():
+    """구글 시트가 잠깐 내는 오류(429·5xx)면 2·4·8·16·32·64초 쉬고 다시 보내는 gspread HTTP 클라이언트.
+    2026-12-18 새벽 build가 company 탭을 쓰다 APIError [500]으로 끝났다 — 그때까지 재시도가 없었다.
+    줄 덧붙이기(:append)는 5xx면 다시 보내지 않는다(서버가 실제로 받고 500을 냈으면 줄이 두 번 붙는다)."""
+    import time
+    import gspread
+
+    class RetryClient(gspread.HTTPClient):
+        WAITS = (2, 4, 8, 16, 32, 64)
+
+        def request(self, method, endpoint, *a, **k):
+            for n, w in enumerate(self.WAITS + (None,)):
+                try:
+                    return super().request(method, endpoint, *a, **k)
+                except gspread.exceptions.APIError as e:
+                    code = e.response.status_code
+                    again = code in (408, 429) or (code >= 500 and ":append" not in str(endpoint))
+                    if w is None or not again:
+                        raise
+                    print(f"  ! 시트 {code} — {w}초 뒤 다시 보냄 ({n + 1}/{len(self.WAITS)})", flush=True)
+                    time.sleep(w)
+
+    return RetryClient
+
+
 class SheetStore:
     CHUNK = 5000      # 한 번에 보내는 행 수 (요청 크기·분당 쓰기 한도 고려)
+    MAX_WRITE = 5_000_000  # 한 번에 보내는 글자 수 상한 — company 전체(2,773줄 JSON, 수십 MB)를 한 요청으로 보내지 않게
     PACK_ROWS = 12000 # 묶은 탭이 이 줄 수를 넘으면 append가 다시 모은다(종목 약 2,800)
     PACK_CHUNK = 500  # 묶은 탭은 한 줄이 1만 자 안팎
 
     def __init__(self):
         import gspread
         info = json.loads(_env("GCP_SA_JSON"))
-        self.gc = gspread.service_account_from_dict(info)
+        self.gc = gspread.service_account_from_dict(info, http_client=_retry_client())
         self.sh = self.gc.open_by_key(_env("SHEET_ID"))
         self._ws = {w.title: w for w in self.sh.worksheets()}
         self._hdr_ok = set()
@@ -232,8 +258,16 @@ class SheetStore:
         if w.row_count < need or w.col_count < len(hdr):
             w.resize(rows=max(need, w.row_count, 2), cols=max(len(hdr), w.col_count))
         w.update([hdr], "A1")
-        for i in range(0, len(data), step):
-            w.update(data[i:i + step], f"A{i + 2}", value_input_option="RAW")
+        i = 0
+        while i < len(data):                 # step줄 또는 MAX_WRITE자 중 먼저 차는 쪽에서 끊어 보낸다
+            j, size = i, 0
+            while j < len(data) and j - i < step:
+                size += sum(len(str(v)) for v in data[j])
+                if j > i and size > self.MAX_WRITE:
+                    break
+                j += 1
+            w.update(data[i:j], f"A{i + 2}", value_input_option="RAW")
+            i = j
         if w.row_count > need:
             w.batch_clear([f"A{need + 1}:{_col(w.col_count)}{w.row_count}"])
             w.resize(rows=max(need, 2))
