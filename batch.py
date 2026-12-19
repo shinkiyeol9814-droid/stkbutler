@@ -321,7 +321,7 @@ def step_dart_fq(st, meta, codes):
     this, jobs = today().year, {}
     for r in st.read("dart_q"):
         c, y, q = str(r["code"]).zfill(6), int(r["year"]), int(r["q"])
-        if c not in cc or q == 4 or y <= this - FQ_YEARS or f"{y}.{q}" in have.get(c, ()):
+        if c not in cc or q == 4 or y <= this - FQ_YEARS or (f"{y}.{q}" in have.get(c, ()) and not codes):      # --codes로 부르면 이미 받은 분기도 다시
             continue
         tier = max(0, this - y - 1) + (0 if codes or rank[c] < BIZ_TOP2 else 1)
         jobs.setdefault((tier, rank[c], c), []).append((y, q, r.get("fs") or "CFS"))

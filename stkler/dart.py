@@ -206,15 +206,17 @@ FULL_IDS = {
 FULL_NAMES = {"단기차입금": "borrow_st", "유동성장기차입금": "borrow_cl", "유동성장기부채": "borrow_cl", "유동성사채": "borrow_cl",
               "장기차입금": "borrow_lt", "사채": "bonds", "단기금융상품": "st_fin", "단기금융자산": "st_fin",
               "매입채무": "payable", "매입채무및기타채무": "payable", "매입채무및기타유동채무": "payable",
-              "투자부동산": "inv_prop", "관계기업투자": "assoc", "관계기업및공동기업투자": "assoc"}
+              "투자부동산": "inv_prop", "관계기업투자": "assoc", "관계기업및공동기업투자": "assoc", "유형자산": "ppe"}
+FULL_NAMES_IS = {"판매비와관리비": "sga", "판매비및관리비": "sga", "판매관리비": "sga"}
 FULL_VER = 3      # FULL_IDS·FULL_NAMES를 늘리면 올린다 — dart_y의 fv가 낮은 줄은 다시 받는다(밤마다 종목당 기준 연도 하나씩)
 
 
 def _full_key(r):
     """전체 재무제표 한 줄 → 우리 항목 이름(FULL_IDS, 재무상태표는 이름으로도)."""
     k = FULL_IDS.get(r.get("account_id"))
-    if not k and r.get("sj_div") == "BS" and not str(r.get("account_id", "")).startswith(("ifrs", "dart")):
-        k = FULL_NAMES.get(re.sub(r"\s", "", r.get("account_nm") or ""))
+    if not k:                                     # 표준코드가 없거나, 있어도 모르는 코드(2026.06부터 유형자산 코드를 바꾼 회사들)
+        k = (FULL_NAMES if r.get("sj_div") == "BS" else FULL_NAMES_IS if r.get("sj_div") in ("IS", "CIS") else {}).get(
+            re.sub(r"\s", "", r.get("account_nm") or ""))
     return k
 
 

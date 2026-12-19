@@ -33,7 +33,7 @@ for tab in ("disclosure", "research", "news", "sector", "industry", "market", "e
         rows = list(csv.DictReader(f.open(encoding="utf-8")))
         json.dump([{k: (num(v) if k not in ("code", "rcept_no", "date", "name", "title", "aid", "oid") else v) for k, v in r.items()}
                    for r in rows], (dst / f"insight_{tab}.json").open("w", encoding="utf-8"), ensure_ascii=False)
-for tab, pre in (("flow_s", "flow"), ("own", "own"), ("biz", "biz")):   # 종목별 JSON 탭 → local/{pre}_{코드}.json
+for tab, pre in (("flow_s", "flow"), ("own", "own"), ("biz", "biz"), ("fin_q", "fin_q")):   # 종목별 JSON 탭 → local/{pre}_{코드}.json
     f = src / f"{tab}.csv"
     if f.exists():
         for r in csv.DictReader(f.open(encoding="utf-8")):
@@ -42,7 +42,7 @@ for tab, pre in (("flow_s", "flow"), ("own", "own"), ("biz", "biz")):   # 종목
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from stkler.store import PACKED, SCHEMA  # noqa: E402
 for tab in ("universe", "snapshot", "naver_fin", "price_m", "flow_s", "company", "screen", "dart_q", "dart_y", "dividend", "biz", "employee",
-            "shares_y", "own_y", "own", "disclosure", "research", "news", "market", "meta"):
+            "shares_y", "own_y", "own", "fin_q", "disclosure", "research", "news", "market", "meta"):
     f = src / f"{tab}.csv"
     rows = [[("" if k == "json" else v) for k, v in r.items()] for r in csv.DictReader(f.open(encoding="utf-8"))] if f.exists() else []
     name = f"{tab}_c" if tab in PACKED else tab
