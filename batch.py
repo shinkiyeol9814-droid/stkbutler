@@ -10,6 +10,7 @@
   snapshot  : 시세·지표·컨센서스(네이버 integration) + 요약재무(연간/분기·추정치)
   prices    : 월봉 — 없는 종목은 2015년부터, 있는 종목은 지난달까지 빠진 달만 추가
   dart_q    : 분기 주요계정(100개사 단위) — 이미 있는 (종목, 분기)는 다시 받지 않는다
+  dart_fq   : 1~3분기 보고서의 전체 재무제표(현금흐름·매출원가·재고 등) → fin_q — 하루 FQ_CALLS까지
   dart_full : 사업보고서 전체 재무제표·배당·기업개요 — 하루 호출 한도 안에서 시총 큰 종목부터 백필
   dart_holder: 주식수·최대주주 지분 — 최신 해는 dart_emp보다 먼저, 지난 해(dart_holder_old)는 뒤에
   dart_emp  : 직원·임원 현황(최근 네 해) — 남은 호출 몫으로
@@ -49,6 +50,9 @@ DART_WORKERS = int(os.environ.get("DART_WORKERS", "8"))
 BIZ_MINUTES = float(os.environ.get("BIZ_MINUTES", "150"))    # 사업정보(원문) 백필에 쓰는 시간 상한 — 늘릴 땐 DART_MINUTES·nightly timeout도 같이(뒤 단계가 굶는다)
 BIZ_WORKERS = int(os.environ.get("BIZ_WORKERS", "12"))       # 원문은 한 건 수 초~30초 — 동시에 여러 종목
 BIZ_TOP2 = int(os.environ.get("BIZ_TOP2", "300"))           # 1단계가 덜 끝나도 2단계(최근 12건)를 먼저 받을 시총 상위 종목 수
+FQ_CALLS = int(os.environ.get("FQ_CALLS", "3000"))            # 하루 DART 몫 중 분기 전체 재무제표(dart_fq) 몫
+FQ_MINUTES = float(os.environ.get("FQ_MINUTES", "40"))
+FQ_YEARS = int(os.environ.get("FQ_YEARS", "5"))              # 올해까지 거슬러 받는 햇수
 BIZ_CALLS = int(os.environ.get("BIZ_CALLS", "8000"))         # 하루 DART 몫 중 사업정보 몫 — 2026-12-13 4,000→8,000 (종목당 약 7.6회, 하룻밤 약 1,050사)
 T0 = time.time()
 
@@ -300,6 +304,71 @@ def _dart_q(st, meta, codes):
             return refetched
     print(f"dart_q: +{added}행 (DART {dart.CALLS}회)")
     return refetched
+
+
+# ---------------------------------------------------------------- 4-2. dart_fq — 분기 전체 재무제표
+def step_dart_fq(st, meta, codes):
+    """1~3분기 보고서의 전체 재무제표 → fin_q (종목당 한 줄). (종목, 분기)당 1회.
+    dart_q에 있는 분기(= 보고서를 낸 분기)만 부른다. 4분기는 화면이 연간 − 3분기 누적으로 낸다.
+    순서: 상위 BIZ_TOP2사의 올해·작년 → 나머지의 올해·작년과 상위의 재작년 → … (한 해를 통째로 받아야 분기로 뺄 수 있다)."""
+    if not has_dart():
+        print("dart_fq: DART_API_KEY 없음 — 건너뜀")
+        return
+    uni = [u for u in load_universe(st, codes) if u.get("corp_code")]
+    rank = {u["code"]: i for i, u in enumerate(uni)}
+    cc = {u["code"]: u["corp_code"] for u in uni}
+    have = {str(r["code"]).zfill(6): set(filter(None, str(r.get("have") or "").split(","))) for r in st.read_cols("fin_q", 3)}
+    this, jobs = today().year, {}
+    for r in st.read("dart_q"):
+        c, y, q = str(r["code"]).zfill(6), int(r["year"]), int(r["q"])
+        if c not in cc or q == 4 or y <= this - FQ_YEARS or f"{y}.{q}" in have.get(c, ()):
+            continue
+        tier = max(0, this - y - 1) + (0 if codes or rank[c] < BIZ_TOP2 else 1)
+        jobs.setdefault((tier, rank[c], c), []).append((y, q, r.get("fs") or "CFS"))
+    order = sorted(jobs)
+    log(f"dart_fq: 받을 분기 {sum(map(len, jobs.values()))}개 ({len({k[2] for k in order})}사)")
+    t0, c0, done = time.time(), dart.CALLS, 0
+
+    def one(key):
+        return key[2], {f"{y}.{q}": dart.full_quarter(cc[key[2]], y, q, fs) for y, q, fs in sorted(jobs[key])}
+
+    step = DART_WORKERS * 5
+    for i in range(0, len(order), step):
+        if dart_stop() or dart.CALLS - c0 >= FQ_CALLS or time.time() - t0 > FQ_MINUTES * 60:
+            log(f"dart_fq: 오늘 몫이 다 돼 {i}/{len(order)}에서 멈춤 — 다음 실행이 이어 받는다")
+            break
+        part = order[i:i + step]
+        results = par(one, part)
+        got = {}
+        for r in results:
+            if isinstance(r, tuple):
+                got.setdefault(r[0], {}).update(r[1])
+            elif not isinstance(r, dart.RateLimited):
+                print(f"  ! dart_fq {r!r}"[:200])
+        prev = {}
+        for r in st.read_where("fin_q", [c for c in got if have.get(c)]):
+            try:
+                prev[str(r["code"]).zfill(6)] = json.loads(r["json"])
+            except (TypeError, ValueError, KeyError):
+                pass
+        rows = []
+        for c, qs in got.items():
+            obj = prev.get(c, {})
+            for p, d in qs.items():
+                if d:
+                    obj[p] = {k: round(v / 1e8, 1) for k, v in d.items()}
+            have[c] = have.get(c, set()) | set(qs)              # 전체 재무제표가 없는 분기(빈 응답)도 받은 것으로 친다
+            obj = {p: obj[p] for p in sorted(obj) if int(p[:4]) > this - FQ_YEARS - 1}
+            rows.append({"code": c, "updated": now_str(), "have": ",".join(sorted(have[c])),
+                         "json": json.dumps(obj, ensure_ascii=False, separators=(",", ":"))})
+            done += len(qs)
+        st.upsert("fin_q", rows)
+        if any(isinstance(r, dart.RateLimited) for r in results):
+            print("dart_fq: 호출 한도 도달")
+            break
+        if i % (step * 5) == 0:
+            log(f"dart_fq: {i + len(part)}/{len(order)} 저장")
+    print(f"dart_fq: 분기 +{done} (DART 누적 {dart.CALLS}회)")
 
 
 # ---------------------------------------------------------------- 5. dart_full
@@ -1031,7 +1100,7 @@ def step_export(st, meta, codes):
 # ---------------------------------------------------------------- main
 STEPS = {
     "universe": step_universe, "snapshot": step_snapshot, "prices": step_prices, "flow": step_flow,
-    "dart_q": step_dart_q, "biz": step_biz, "dart_full": step_dart_full,
+    "dart_q": step_dart_q, "biz": step_biz, "dart_fq": step_dart_fq, "dart_full": step_dart_full,
     "dart_holder": step_dart_holder, "dart_emp": step_dart_emp, "dart_holder_old": step_dart_holder_old,
     "disclosure": step_disclosure, "dart_own": step_dart_own, "research": step_research, "news": step_news,
     "sector": step_sector, "market": step_market, "export": step_export,

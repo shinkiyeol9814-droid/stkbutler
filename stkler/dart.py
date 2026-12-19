@@ -210,6 +210,34 @@ FULL_NAMES = {"단기차입금": "borrow_st", "유동성장기차입금": "borro
 FULL_VER = 3      # FULL_IDS·FULL_NAMES를 늘리면 올린다 — dart_y의 fv가 낮은 줄은 다시 받는다(밤마다 종목당 기준 연도 하나씩)
 
 
+def _full_key(r):
+    """전체 재무제표 한 줄 → 우리 항목 이름(FULL_IDS, 재무상태표는 이름으로도)."""
+    k = FULL_IDS.get(r.get("account_id"))
+    if not k and r.get("sj_div") == "BS" and not str(r.get("account_id", "")).startswith(("ifrs", "dart")):
+        k = FULL_NAMES.get(re.sub(r"\s", "", r.get("account_nm") or ""))
+    return k
+
+
+def full_quarter(corp_code, year, q, fs="CFS"):
+    """1~3분기 보고서의 전체 재무제표 → {항목: 원}. 손익·현금흐름은 그 해 '누적', 재무상태표는 분기말 값.
+    손익계산서는 thstrm_amount가 3개월, thstrm_add_amount가 누적이다. 현금흐름표는 thstrm_amount가 누적(add는 비어 있다)."""
+    rows = _get("fnlttSinglAcntAll.json", corp_code=corp_code, bsns_year=str(year), reprt_code=REPRT[q], fs_div=fs)
+    if not rows and fs == "CFS":
+        return full_quarter(corp_code, year, q, "OFS")
+    out = {}
+    for r in rows if isinstance(rows, list) else []:
+        k = _full_key(r)
+        if not k or k in out:
+            continue
+        v = amt(r.get("thstrm_amount"))
+        if r.get("sj_div") in ("IS", "CIS"):
+            cum = amt(r.get("thstrm_add_amount"))
+            v = cum if cum is not None else v if q == 1 else None      # 누적이 없으면 3개월 값을 누적으로 착각하지 않게 비운다
+        if v is not None:
+            out[k] = v
+    return out
+
+
 def full_annual(corp_code, year, fs="CFS"):
     """{year: {...}, year-1: {...}, year-2: {...}} — 사업보고서 전체 재무제표에서 FULL_IDS 항목."""
     rows = _get("fnlttSinglAcntAll.json", corp_code=corp_code, bsns_year=str(year),
@@ -218,9 +246,7 @@ def full_annual(corp_code, year, fs="CFS"):
         return full_annual(corp_code, year, "OFS")
     out = {year: {"fs": fs, "fv": FULL_VER}, year - 1: {"fs": fs, "fv": FULL_VER}, year - 2: {"fs": fs, "fv": FULL_VER}}
     for r in rows if isinstance(rows, list) else []:
-        k = FULL_IDS.get(r.get("account_id"))
-        if not k and r.get("sj_div") == "BS" and not str(r.get("account_id", "")).startswith(("ifrs", "dart")):
-            k = FULL_NAMES.get(re.sub(r"\s", "", r.get("account_nm") or ""))
+        k = _full_key(r)
         if not k:
             continue
         for y, col in ((year, "thstrm_amount"), (year - 1, "frmtrm_amount"), (year - 2, "bfefrmtrm_amount")):

@@ -29,6 +29,8 @@ SCHEMA = {
                "ncur_assets", "ppe", "intang", "cur_liab", "ncur_liab", "borrow_st", "borrow_cl", "bonds",
                "borrow_lt", "retained", "dep", "amort", "capex_int",      # fv 뒤는 2026-12-12 추가
                "equity_inc", "oth_inc", "oth_cost", "inv_prop", "assoc", "goodwill", "payable"],   # 2026-12-14 (fv=3)
+    # 1~3분기 전체 재무제표(종목당 한 줄) — json {"2026.3": {항목: 억원}}, 손익·현금흐름은 그 해 누적. have는 받은 분기(쉼표)
+    "fin_q": ["code", "updated", "have", "json"],
     "dividend": ["code", "year", "dps", "payout", "yield", "total"],
     "price_m": ["code", "ym", "close", "high", "low", "volume", "foreign_rate"],
     "company_info": ["code", "corp_name", "ceo", "est_dt", "homepage", "address", "induty_code", "acc_mt",
