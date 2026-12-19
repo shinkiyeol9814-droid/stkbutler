@@ -151,6 +151,7 @@ table.data { width: 100%; border-collapse: collapse; font-size: 12px; font-varia
 table.data th, table.data td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
 table.data th:first-child, table.data td:first-child { text-align: left; position: sticky; left: 0; background: var(--surface); }
 table.data thead th { color: var(--muted); font-weight: 500; position: sticky; top: 0; background: var(--surface); }
+table.data thead th:first-child { z-index: 2; }
 
 .kv { display: grid; grid-template-columns: 120px 1fr; gap: 8px 12px; font-size: 14px; }
 .kv dt { color: var(--muted); }
@@ -377,7 +378,9 @@ a.co { color: var(--accent); font-weight: 600; margin-right: 4px; }
 .hnews a span:last-child, .hnews a b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hnews .tag { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; text-align: center; }
 input.wish { width: 80px; background: var(--surface2); border: 1px solid var(--line); border-radius: 6px; color: var(--text); padding: 3px 6px; text-align: right; font: inherit; }
-@media (max-width: 900px) { .hgrid { grid-template-columns: 1fr 1fr; } .hgrid2 { grid-template-columns: 1fr; } .hnews a { grid-template-columns: 40px 64px minmax(0, 1fr); } .hnews a span:last-child { grid-column: 1 / -1; } }
+.hnews.two a { grid-template-columns: 44px 66px minmax(0, 1fr); }
+@media (max-width: 900px) { .hgrid { grid-template-columns: 1fr 1fr; } .hgrid2 { grid-template-columns: 1fr; } .hnews a { grid-template-columns: 40px 64px minmax(0, 1fr); } .hnews a span:last-child { grid-column: 1 / -1; white-space: normal; }
+  .hnews.two a { grid-template-columns: 40px 52px minmax(0, 1fr); align-items: start; } .hnews.two a span:last-child { grid-column: auto; } }
 
 /* 기업비교 · 포트폴리오 (v1.20) */
 .cmp-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 4px 0 14px; }

@@ -229,26 +229,26 @@
             ${COMP.map(([k, n, d]) => `<tr><td class="l">${n}</td><td class="l muted">${d}</td><td>${last[k] == null ? "<span class='muted'>쌓는 중</span>" : fmt.n(last[k], 1)}</td></tr>`).join("")}</tbody></table>
           <p class="muted small">각 지표의 최근 1년 백분위를 평균합니다. 시장 폭·외국인 지표는 운영을 시작한 날부터 쌓입니다.</p></section>
         <section class="card"><h3>추이</h3><div class="seg" id="fs">${SP.map(([l, n]) => `<button data-n="${n}">${l}</button>`).join("")}</div>
-          <div class="sub">시장심리 지수</div><div id="fgc" style="height:220px"></div>
-          <div class="sub">코스피</div><div id="kc" style="height:180px"></div></section></div>
+          <div class="sub">시장심리 지수(왼쪽 축) · 코스피(오른쪽 축)</div><div id="fgc" class="chart" style="min-height:360px"></div></section></div>
         <h3 class="sec-title" style="margin:20px 0 10px">경제지표</h3>
         <div class="econ">${[...new Set(eco.map((e) => e.group))].map((g) => `<section class="card"><h3>${esc(g)}</h3><table class="data"><tbody>
           ${eco.filter((e) => e.group === g).map((e) => `<tr><td class="l">${econLink(e)}</td><td>${fmt.n(e.price, 2)}</td><td class="${ud(e.chg)}">${sign(e.chg)}</td></tr>`).join("")}</tbody></table></section>`).join("")}</div>`;
-      let c1 = null, c2 = null;
+      let c1 = null;
       const draw = () => {
         body.querySelectorAll("#fs button").forEach((b) => b.classList.toggle("on", +b.dataset.n === span));
         const xs = rows.slice(-span), c = C();
-        const base = (data, name, color, extra = {}) => ({
-          animation: false, grid: { left: 8, right: 12, top: 10, bottom: 8, containLabel: true },
+        const line = (name, key, color, i, extra = {}) => ({ type: "line", name, data: xs.map((r) => r[key]), yAxisIndex: i, symbol: "none", connectNulls: true,
+          lineStyle: { width: 2, color }, itemStyle: { color }, ...extra });
+        const ax = (extra) => ({ type: "value", splitNumber: 4, axisLabel: { color: c.muted, fontSize: 10 }, splitLine: { lineStyle: { color: c.line } }, ...extra });
+        const o = {
+          animation: false, grid: { left: 8, right: 8, top: 10, bottom: 8, containLabel: true }, legend: { top: 0 },
           tooltip: { trigger: "axis", backgroundColor: c.surface2, borderColor: c.line, textStyle: { color: c.text, fontSize: 12 } },
-          xAxis: { type: "category", data: xs.map((r) => ymd(r.date)), axisLabel: { color: c.muted, fontSize: 10, hideOverlap: true }, axisLine: { lineStyle: { color: c.line } }, axisTick: { show: false } },
-          yAxis: { type: "value", scale: true, splitNumber: 4, splitLine: { lineStyle: { color: c.line } }, axisLabel: { color: c.muted, fontSize: 10 }, ...extra.y },
-          series: [{ type: "line", name, data, symbol: "none", connectNulls: true, lineStyle: { width: 2, color }, itemStyle: { color }, ...extra.s }],
-        });
-        const o1 = base(xs.map((r) => r.fg), "시장심리", c.accent, { y: { min: 0, max: 100, scale: false },
-          s: { markLine: { silent: true, symbol: "none", lineStyle: { color: c.muted, type: "dashed" }, label: { color: c.muted, fontSize: 10 }, data: [{ yAxis: 25 }, { yAxis: 50 }, { yAxis: 75 }] } } });
-        const o2 = base(xs.map((r) => r.kospi), "코스피", c.s1);
-        if (c1) { c1.setOption(o1, true); c2.setOption(o2, true); } else { c1 = chart(body.querySelector("#fgc"), o1); c2 = chart(body.querySelector("#kc"), o2); }
+          xAxis: { type: "category", data: xs.map((r) => ymd(r.date)), axisLabel: { color: c.muted, fontSize: 10, hideOverlap: true, showMaxLabel: true }, axisLine: { lineStyle: { color: c.line } }, axisTick: { show: false } },
+          yAxis: [ax({ min: 0, max: 100, interval: 25 }), ax({ position: "right", scale: true, splitLine: { show: false } })],
+          series: [line("시장심리", "fg", c.accent, 0, { markLine: { silent: true, symbol: "none", lineStyle: { color: c.muted, type: "dashed" }, label: { show: false }, data: [{ yAxis: 25 }, { yAxis: 50 }, { yAxis: 75 }] } }),
+            line("코스피", "kospi", c.s1, 1)],
+        };
+        if (c1) c1.setOption(o, true); else c1 = chart(body.querySelector("#fgc"), o);
       };
       body.querySelector("#fs").onclick = (e) => { const b = e.target.closest("button"); if (b) { span = +b.dataset.n; LS.set("ins:fgspan", span); draw(); } };
       draw();

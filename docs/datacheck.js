@@ -14,6 +14,7 @@
     { g: "매일 받는 것", k: "company", n: "기업 화면용 묶음", range: "company!A:B", who: "all", at: 1, daily: true },
     { g: "매일 받는 것", k: "screen", n: "스크리너 지표", range: "screen!A:A", who: "all" },
     { g: "DART (밤마다 나눠 받음)", k: "dart_q", n: "분기 재무", range: "dart_q_c!A:A", who: "dart" },
+    { g: "DART (밤마다 나눠 받음)", k: "fin_q", n: "분기 전체 재무제표", range: "fin_q!A:B", who: "dart", at: 1 },
     { g: "DART (밤마다 나눠 받음)", k: "dart_y", n: "연간 재무제표", range: "dart_y_c!A:A", who: "dart", empty: "dart_full_empty", tail: ":f" },
     { g: "DART (밤마다 나눠 받음)", k: "dividend", n: "배당", range: "dividend!A:B", who: "dart", year: 1, empty: "dart_full_empty", tail: ":d" },
     { g: "DART (밤마다 나눠 받음)", k: "biz", n: "사업정보 (부문 · 수주 등)", range: "biz!A:B", who: "dart", at: 1 },
